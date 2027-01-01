@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type PointerEvent, type ReactNode, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
-import { Heart, Pencil, Settings } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Heart, Pencil, Settings } from 'lucide-react';
 import { api, decimal, perfect, STATUS, useLoad, useProgressSync, type Item, type Me, type Status } from '../api';
 import { useApp } from '../main';
 import { Avatar, Dialog, Empty, ErrorNote, GameTile, Loading, Medal, Stars } from '../ui';
@@ -9,10 +9,28 @@ import { GameList } from './Library';
 export type ProfileData = { username: string; avatar: string | null; bio: string; since: number; share: Me['share']; items: Item[] };
 const byRating = (a: Item, b: Item) => (b.entry.rating ?? 0) - (a.entry.rating ?? 0) || a.game.title.localeCompare(b.game.title, 'de');
 
+/** Eine Reihe ganzer Cover. Die Pfeile am Rand schieben sie um je ein Spiel weiter, wischen geht auch. */
 function Shelf({ title, icon, items, from, className = '' }: { title: string; icon: ReactNode; items: Item[]; from?: string; className?: string }) {
+  const row = useRef<HTMLUListElement>(null); const goal = useRef<number | null>(null); const [edge, setEdge] = useState({ left: true, right: true });
+  useEffect(() => {
+    const el = row.current; if (!el) return;
+    const look = () => setEdge({ left: el.scrollLeft < 4, right: el.scrollLeft > el.scrollWidth - el.clientWidth - 4 });
+    const rest = () => { goal.current = null; look(); };
+    look(); const size = new ResizeObserver(look); size.observe(el);
+    el.addEventListener('scroll', look, { passive: true }); el.addEventListener('scrollend', rest);
+    return () => { size.disconnect(); el.removeEventListener('scroll', look); el.removeEventListener('scrollend', rest); };
+  }, [items.length]);
+  const slide = (by: 1 | -1) => {
+    const el = row.current!; const tiles = [...el.children] as HTMLElement[]; const step = tiles[1].offsetLeft - tiles[0].offsetLeft;
+    // Bei schnellen Klicks zählt das letzte Ziel, nicht die Position mitten in der Bewegung.
+    goal.current = Math.max(0, Math.min(Math.round((el.scrollWidth - el.clientWidth) / step), (goal.current ?? Math.round(el.scrollLeft / step)) + by));
+    el.scrollTo({ left: goal.current * step, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+  };
   if (!items.length) return null;
-  return <section className={`shelf ${className}`}><h2>{icon}{title}<span className="count">{items.length}</span></h2><ul>{items.map(({ game, entry }) => <GameTile key={game.id} game={game} from={from} perfect={perfect(entry)}>
-    <div className="tile-meta">{entry.rating ? <Stars value={entry.rating} /> : <span className="muted">{STATUS[entry.status]}</span>}</div></GameTile>)}</ul></section>;
+  return <section className={`shelf ${className}`}><h2>{icon}{title}<span className="count">{items.length}</span></h2><div className="shelf-row"><ul ref={row}>{items.map(({ game, entry }) => <GameTile key={game.id} game={game} from={from} perfect={perfect(entry)}>
+    <div className="tile-meta">{entry.rating ? <Stars value={entry.rating} /> : <span className="muted">{STATUS[entry.status]}</span>}</div></GameTile>)}</ul>
+    <button className="arrow left" aria-label={`${title}: ein Spiel zurück`} disabled={edge.left} onClick={() => slide(-1)}><ChevronLeft size={24} /></button>
+    <button className="arrow right" aria-label={`${title}: ein Spiel weiter`} disabled={edge.right} onClick={() => slide(1)}><ChevronRight size={24} /></button></div></section>;
 }
 
 /** Das eigene Profil und das von Freunden sehen gleich aus, nur die Knöpfe oben unterscheiden sich. */

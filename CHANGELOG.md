@@ -2,6 +2,10 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.16.1 (2027-01-01)
+
+- Besser: Lieblingsspiele und Medaillen auf dem Profil zeigen immer fünf ganze Spiele, auf dem Handy zwei. Mit den Pfeilen am Rand geht es ein Spiel weiter.
+
 ## 1.16.0 (2027-01-01)
 
 - Neu: Lade unter „Profil bearbeiten“ ein eigenes Profilbild hoch und wähle den passenden Ausschnitt.
