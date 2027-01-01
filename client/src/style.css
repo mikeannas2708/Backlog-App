@@ -126,3 +126,8 @@ dialog { border: 0; border-radius: 14px; padding: 0; background: var(--bg); colo
 .filter-box { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; align-items: end; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; } .filter-box select { width: 100%; } .filter-box .fav { padding-inline: 8px; }
 .filter-sum { margin: 0; } .filters button[aria-expanded=true] { border-color: var(--ink); } .choice { font-weight: 400; }
 .versions { display: grid; gap: 8px; } .versions button { justify-content: space-between; white-space: normal; text-align: left; }
+.dlcs { display: grid; gap: 8px; } .dlcs li { display: flex; align-items: center; gap: 12px; background: var(--card); border-radius: 10px; padding: 10px 15px; } details .dlcs { margin-top: 10px; } .dlcs .grow { display: grid; } .own { flex: none; } .own[aria-pressed=true] { color: var(--deal); border-color: currentColor; }
+.achs .ach-set { background: none; padding: 14px 0 2px; gap: 10px; flex-wrap: wrap; } .ach-set h3 { margin: 0; } .ach-set .tag { min-height: 26px; padding: 0 8px; }
+.achs input[type=checkbox] { flex: none; width: 22px; height: 22px; min-height: 0; margin: 0; accent-color: var(--berry); }
+.assign-bar { position: sticky; bottom: 12px; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; background: var(--card); border: 1px solid var(--ink); border-radius: 10px; padding: 10px 14px; } .assign-bar select { flex: 1 1 180px; width: auto; margin: 0; }
+@media (max-width: 760px) { .assign-bar { bottom: 76px; } }

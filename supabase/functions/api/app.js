@@ -4,6 +4,7 @@ import express from 'express';
 import { checkPassword, hashPassword, hashRecoveryCode, makeLimiter, makeSessions, makeVault, newRecoveryCode } from './auth.js';
 import { guideLinks } from './guides.js';
 import { mergeHits } from './search.js';
+import { knownDlcs } from './sets.js';
 import { norm, plainTitle, platformList, RETRO, SourceError } from './sources.js';
 
 const HOUR = 3600e3;
@@ -214,8 +215,11 @@ export function createApp({ db, sources, config }) {
   });
 
   /** Ein anderes Steam- oder RetroAchievements-Konto hat auch einen anderen Fortschritt. */
-  const forgetProgress = (userId, source) => db.run(`UPDATE app.entries SET ach_unlocked = NULL, ach_total = NULL, ach_at = 0
+  const forgetProgress = async (userId, source) => {
+    if (source === 'steam') await db.run('DELETE FROM app.steam_apps WHERE user_id = ?', userId);
+    await db.run(`UPDATE app.entries SET ach_unlocked = NULL, ach_total = NULL, ach_at = 0
     WHERE user_id = ? AND game_id IN (SELECT id FROM app.games WHERE source = ?)`, userId, source);
+  };
   api.patch('/me', async (req, res) => {
     const u = req.user; const b = req.body ?? {};
     const set = {};
@@ -630,7 +634,7 @@ export function createApp({ db, sources, config }) {
     const to = await ensureGame(req.user, b.source ? b : { source: 'igdb', extId: `${g.ext_id.split('-')[0]}-${intId(b.platform)}` });
     if (to.id !== g.id) {
       if (await entryOf(req.user.id, to.id)) fail(409, `Die Fassung für ${to.platform} steht schon in deiner Sammlung.`);
-      await db.run('UPDATE app.entries SET game_id = ?, ach_unlocked = NULL, ach_total = NULL, ach_at = 0 WHERE id = ?', to.id, e.id);
+      await db.run(`UPDATE app.entries SET game_id = ?, ach_unlocked = NULL, ach_total = NULL, ach_at = 0, dlcs = '{}' WHERE id = ?`, to.id, e.id);
       await db.run('UPDATE app.activity SET game_id = ? WHERE user_id = ? AND game_id = ?', to.id, req.user.id, g.id);
     }
     res.json({ gameId: to.id });
@@ -698,7 +702,8 @@ export function createApp({ db, sources, config }) {
     if (!['steam', 'ra'].includes(g.source)) return res.json({ state: 'none', items: [] });
     const row = await db.get('SELECT * FROM app.achievement_cache WHERE game_id = ?', g.id);
     let items = row && JSON.parse(row.items);
-    const stale = !row || row.fetched_at < Date.now() - 24 * HOUR;
+    // Listen aus der Zeit vor der DLC-Zuordnung kennen set noch nicht.
+    const stale = !row || row.fetched_at < Date.now() - 24 * HOUR || (g.source === 'steam' && items.length > 0 && items[0].set === undefined);
     let unlocked = null; let progress = 'not_connected'; let problem = null;
 
     if (g.source === 'ra') {
@@ -736,14 +741,67 @@ export function createApp({ db, sources, config }) {
     const names = new Map(marks.length ? (await friendsOf(u.id)).map((f) => [f.id, f.username]) : []);
     const byFriend = new Map();
     for (const m of marks) if (names.has(m.user_id)) byFriend.set(m.ach_id, [...(byFriend.get(m.ach_id) ?? []), names.get(m.user_id)]);
+    // Eigene Zuordnung zu einem DLC zuerst, dann die mitgelieferte, dann die von Freunden.
+    const official = items.some((a) => a.set?.official); let dlcs = []; const own = new Map(); const theirs = new Map();
+    if (g.source === 'steam' && items.length && !official) {
+      try { dlcs = await dlcsOf(g); } catch { /* dann lässt sich gerade nichts zuordnen */ }
+      const rows = await db.all('SELECT user_id, ach_id, dlc FROM app.ach_sets WHERE game_id = ?', g.id); const circle = new Set(rows.length ? (await friendsOf(u.id)).map((f) => f.id) : []);
+      for (const x of rows) if (x.user_id === u.id) own.set(x.ach_id, x.dlc); else if (circle.has(x.user_id)) theirs.set(x.ach_id, x.dlc);
+    }
+    const named = new Map(dlcs.map((d) => [d.id, d.name]));
+    const setOf = (a) => {
+      const pick = own.get(a.id) ?? (a.set ? undefined : theirs.get(a.id));
+      if (pick === '') return null;
+      const s = pick && named.has(pick) ? { dlc: pick, name: named.get(pick) } : a.set; return s ? { dlc: s.dlc, name: s.name } : null;
+    };
     res.json({
-      state: items.length ? 'ok' : 'none', progress, message: progress === 'failed' && !friend ? problem : undefined,
+      assign: dlcs.length > 0, state: items.length ? 'ok' : 'none', progress, message: progress === 'failed' && !friend ? problem : undefined,
       items: items.map(({ missable, ...a }) => ({
-        ...a, unlocked: unlocked ? unlocked.has(a.id) : null, unlockedAt: unlocked?.get(a.id) ?? null,
+        ...a, set: setOf(a), unlocked: unlocked ? unlocked.has(a.id) : null, unlockedAt: unlocked?.get(a.id) ?? null,
         missable: { official: !!missable, mine: mine.has(a.id), friends: byFriend.get(a.id) ?? [] },
       })),
     });
   });
+  // ---------- DLCs ----------
+  const dlcsOf = async (g) => {
+    if (!['steam', 'igdb'].includes(g.source)) return [];
+    if (g.dlcs && g.dlcs_at > Date.now() - 7 * 24 * HOUR) return JSON.parse(g.dlcs);
+    return cached(`dlc:${g.id}`, HOUR, async () => {
+      try {
+        const list = g.source === 'steam' ? await sources.steamDlcs(g.ext_id, g.title, knownDlcs(g.ext_id)) : await sources.igdbDlcs(g.ext_id);
+        await db.run('UPDATE app.games SET dlcs = ?, dlcs_at = ? WHERE id = ?', JSON.stringify(list), Date.now(), g.id);
+        return list;
+      } catch (e) { if (g.dlcs) return JSON.parse(g.dlcs); throw e; }
+    });
+  };
+  api.get('/games/:id/dlcs', async (req, res) => {
+    const g = await gameFor(req.user, req.params.id); const e = await entryOf(req.user.id, g.id); const mine = JSON.parse(e?.dlcs ?? '{}');
+    const bought = g.source === 'steam' ? await db.get('SELECT ids FROM app.steam_apps WHERE user_id = ?', req.user.id) : null; const has = new Set(JSON.parse(bought?.ids ?? '[]'));
+    res.json({ imported: !!bought, items: (await dlcsOf(g)).map((d) => ({ ...d, mine: mine[d.id] ?? null, steam: has.has(Number(d.id)) })) });
+  });
+  api.put('/games/:id/dlcs/:dlc', async (req, res) => {
+    const g = await gameFor(req.user, req.params.id); const e = await entryOf(req.user.id, g.id) ?? fail(404, 'Dieses Spiel steht nicht in deiner Sammlung.');
+    if (!(await dlcsOf(g)).some((d) => d.id === req.params.dlc)) fail(404, 'Dieses DLC gibt es nicht.');
+    await db.run('UPDATE app.entries SET dlcs = ? WHERE id = ?', JSON.stringify({ ...JSON.parse(e.dlcs), [req.params.dlc]: !!req.body?.on }), e.id);
+    res.json({ ok: true });
+  });
+  /** Nummern aller Spiele und DLCs im Steam-Konto. Steam zeigt sie nur dem Besitzer selbst, deshalb kommen sie aus dessen Browser. */
+  api.put('/me/steam-apps', async (req, res) => {
+    const ids = req.body?.ids;
+    if (!Array.isArray(ids) || !ids.length || ids.length > 11000 || !ids.every((x) => Number.isInteger(x) && x > 0 && x < 2 ** 32)) fail(400, 'In diesem Text stehen keine Steam-Käufe.');
+    await db.run('INSERT INTO app.steam_apps VALUES (?,?) ON CONFLICT (user_id) DO UPDATE SET ids = excluded.ids', req.user.id, JSON.stringify([...new Set(ids)]));
+    res.json({ ok: true });
+  });
+  api.put('/games/:id/sets', async (req, res) => {
+    const g = await gameFor(req.user, req.params.id); const { achievementIds: picked, dlc } = req.body ?? {};
+    const known = new Set(JSON.parse((await db.get('SELECT items FROM app.achievement_cache WHERE game_id = ?', g.id))?.items ?? '[]').map((a) => a.id));
+    if (g.source !== 'steam' || !Array.isArray(picked) || !picked.length || picked.length > 1000 || !picked.every((x) => known.has(x))) fail(400, 'Wähle zuerst Achievements aus.');
+    if (dlc !== '' && !(await dlcsOf(g)).some((d) => d.id === dlc)) fail(404, 'Dieses DLC gibt es nicht.');
+    await db.run(`INSERT INTO app.ach_sets (user_id, game_id, ach_id, dlc) SELECT ?::int, ?::int, x, ?::text FROM jsonb_array_elements_text(?::text::jsonb) AS x
+      ON CONFLICT (user_id, game_id, ach_id) DO UPDATE SET dlc = excluded.dlc`, req.user.id, g.id, dlc, JSON.stringify([...new Set(picked)]));
+    res.json({ ok: true });
+  });
+
   api.put('/games/:id/missable', async (req, res) => {
     const g = await gameFor(req.user, req.params.id);
     const ach = str(req.body?.achievementId, 200, 'Das Achievement');

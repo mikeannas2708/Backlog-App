@@ -2,6 +2,11 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.25.0 (2027-01-01)
+
+- Neu: Achievements sind nach Hauptspiel und DLC gegliedert, jeweils mit eigenem Stand. Die Angabe kommt von Steam oder ist für einige bekannte Spiele hinterlegt. Fehlt sie, ordnest du Achievements über „DLC zuordnen“ selbst zu.
+- Neu: Die Spielseite listet alle DLCs auf, deine zuerst. Deine Käufe kannst du aus Steam übernehmen oder einzeln markieren.
+
 ## 1.24.2 (2027-01-01)
 
 - Geändert: Der Bewertungsfilter zeigt jetzt genau eine Stufe, zum Beispiel nur Spiele mit 4 und 4,5 Sternen.

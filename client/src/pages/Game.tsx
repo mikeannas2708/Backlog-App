@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ChevronDown, ExternalLink, Heart, Send, TriangleAlert, X } from 'lucide-react';
+import { Check, ChevronDown, ExternalLink, Heart, Send, TriangleAlert, X } from 'lucide-react';
 import { api, day, decimal, perfect, STATUS, useLoad, type Achievement, type Entry, type Game, type Guide, type Person, type Status, type Version } from '../api';
 import { useApp } from '../main';
 import { Cover, Dialog, ErrorNote, Loading, Medal, OfferList, StarInput, Stars, Tags } from '../ui';
@@ -11,7 +11,7 @@ export function GamePage() {
   const { id } = useParams(); const go = useNavigate(); const { refresh, say } = useApp();
   const { data, error, reload, setData } = useLoad<Detail>(`/games/${id}`);
   const [dialog, setDialog] = useState<'recommend' | 'edit' | 'remove' | 'platform' | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null); const [earned, setEarned] = useState<string[]>([]);
   if (!data) return error ? <ErrorNote text={error} retry={reload} /> : <Loading />;
   const { game, entry, guides, friends } = data;
 
@@ -54,7 +54,8 @@ export function GamePage() {
 
     <section className="wide"><h2>Trailer</h2><Trailer game={game} entry={entry} edit={entry ? () => setDialog('edit') : undefined} /></section>
     <Guides guides={guides} entry={entry} patch={patch} />
-    {game.source !== 'manual' && <Achievements game={game} onOwn={(achievements) => setData((d) => (d.entry ? { ...d, entry: { ...d.entry, achievements } } : d))} friends={friends.filter((f) => f.status !== 'wishlist')} />}
+    <Dlcs game={game} entry={entry} earned={earned} />
+    {game.source !== 'manual' && <Achievements game={game} onOwn={(achievements, dlcs) => { setEarned(dlcs); setData((d) => (d.entry ? { ...d, entry: { ...d.entry, achievements } } : d)); }} friends={friends.filter((f) => f.status !== 'wishlist')} />}
     {entry && <Notes key={entry.id} value={entry.notes} save={(notes) => patch({ notes })} />}
 
     {dialog === 'recommend' && <Recommend game={game} close={() => setDialog(null)} />}
@@ -126,9 +127,48 @@ function Guides({ guides, entry, patch }: { guides: Guide[]; entry: Entry | null
   </section>;
 }
 
-type AchData = { state: 'ok' | 'none' | 'needs_ra_key' | 'unavailable'; progress?: 'ok' | 'not_connected' | 'private' | 'failed'; message?: string; items: Achievement[] };
+type Dlc = { id: string; name: string; at: number | null; url: string | null; mine: boolean | null; steam: boolean };
+/** Eigene DLCs zuerst. Ein freigeschaltetes DLC-Achievement beweist, dass das DLC vorhanden ist. */
+function Dlcs({ game, entry, earned }: { game: Game; entry: Entry | null; earned: string[] }) {
+  const { data, reload, setData } = useLoad<{ imported: boolean; items: Dlc[] }>(game.source === 'steam' || game.source === 'igdb' ? `/games/${game.id}/dlcs` : null);
+  const { say } = useApp(); const [importing, setImporting] = useState(false);
+  if (!data?.items.length) return null;
+  const has = (d: Dlc) => d.mine ?? (d.steam || earned.includes(d.id));
+  const toggle = async (d: Dlc) => {
+    const apply = (mine: boolean | null) => setData((x) => ({ ...x, items: x.items.map((i) => (i.id === d.id ? { ...i, mine } : i)) })); const on = !has(d);
+    apply(on); try { await api('PUT', `/games/${game.id}/dlcs/${d.id}`, { on }); } catch (e) { apply(d.mine); say((e as Error).message); }
+  };
+  const list = (items: Dlc[]) => <ul className="dlcs">{items.map((d) => <li key={d.id}><div className="grow"><strong>{d.url ? <a href={d.url} target="_blank" rel="noreferrer">{d.name}</a> : d.name}</strong><span className="muted">{!d.at ? 'Noch ohne Termin' : d.at > Date.now() ? `Erscheint am ${day(d.at)}` : `Erschienen am ${day(d.at)}`}</span></div>
+    {entry && <button className="own" aria-pressed={has(d)} aria-label={`${d.name} habe ich`} onClick={() => toggle(d)}>{has(d) && <Check size={16} />}Habe ich</button>}</li>)}</ul>;
+  const mine = entry ? data.items.filter(has) : []; const rest = data.items.filter((d) => !mine.includes(d));
+  return <section className="wide"><h2>DLCs</h2>
+    {entry && <p className="muted">{mine.length ? `Du hast ${mine.length} von ${data.items.length}.` : 'Noch keins als vorhanden markiert.'}{game.source === 'steam' && <> <button className="link" onClick={() => setImporting(true)}>{data.imported ? 'Käufe aus Steam erneuern' : 'Käufe aus Steam übernehmen'}</button></>}</p>}
+    {mine.length > 0 && list(mine)}
+    {rest.length > 0 && (mine.length || rest.length > 6 ? <details><summary>{mine.length ? `${rest.length} weitere` : `Alle ${rest.length} anzeigen`}</summary>{list(rest)}</details> : list(rest))}
+    {importing && <SteamApps close={() => setImporting(false)} done={() => { setImporting(false); say('Deine Steam-Käufe sind übernommen'); reload(); }} />}
+  </section>;
+}
+
+/** Welche DLCs jemand besitzt, zeigt Steam nur im eigenen Browser. Übertragen werden nur die Nummern der Käufe. */
+function SteamApps({ close, done }: { close: () => void; done: () => void }) {
+  const [problem, setProblem] = useState<string | null>(null); const [busy, setBusy] = useState(false);
+  const save = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault(); const text = String(new FormData(e.currentTarget).get('text')); setProblem(null);
+    const ids = (text.match(/"rgOwnedApps"\s*:\s*\[([\d\s,]*)\]/)?.[1].match(/\d+/g) ?? []).map(Number);
+    if (!ids.length) return setProblem('In diesem Text stehen keine Käufe. Prüfe, ob du im Browser bei Steam angemeldet bist, und kopiere die ganze Seite. In Firefox geht das unter „Rohdaten“.');
+    setBusy(true); try { await api('PUT', '/me/steam-apps', { ids }); done(); } catch (x) { setProblem((x as Error).message); setBusy(false); }
+  };
+  return <Dialog title="Käufe aus Steam übernehmen" onClose={close}><form className="stack" onSubmit={save}>
+    <ol className="steps"><li>Melde dich im Browser bei <a href="https://store.steampowered.com/login/" target="_blank" rel="noreferrer">Steam</a> an.</li>
+      <li>Öffne <a href="https://store.steampowered.com/dynamicstore/userdata/" target="_blank" rel="noreferrer">deine Kaufübersicht <ExternalLink size={14} /></a>. Du siehst dort viel technischen Text.</li><li>Markiere alles mit Strg + A, kopiere es mit Strg + C und füge es hier ein.</li></ol>
+    <label>Kopierter Text<textarea name="text" rows={4} required spellCheck={false} /></label>
+    <p className="muted">Gespeichert werden nur die Nummern deiner Spiele und DLCs. Das gilt dann für alle Steam-Spiele in deiner Sammlung.</p>
+    <ErrorNote text={problem} /><button className="primary" disabled={busy}>Übernehmen</button></form></Dialog>;
+}
+
+type AchData = { assign?: boolean; state: 'ok' | 'none' | 'needs_ra_key' | 'unavailable'; progress?: 'ok' | 'not_connected' | 'private' | 'failed'; message?: string; items: Achievement[] };
 const isMiss = (a: Achievement) => a.missable.official || a.missable.mine || a.missable.friends.length > 0;
-function Achievements({ game, friends, onOwn }: { game: Game; friends: Person[]; onOwn: (p: { unlocked: number; total: number }) => void }) {
+function Achievements({ game, friends, onOwn }: { game: Game; friends: Person[]; onOwn: (p: { unlocked: number; total: number }, dlcs: string[]) => void }) {
   const [params, setParams] = useSearchParams();
   const friend = friends.find((f) => String(f.id) === params.get('von'));
   const show = (id?: number) => { grab(); setParams(id ? { von: String(id) } : {}, { replace: true }); };
@@ -137,7 +177,7 @@ function Achievements({ game, friends, onOwn }: { game: Game; friends: Person[];
   // Beim Wechseln bleibt die bisherige Liste stehen, bis die neue da ist. Sonst würde die Seite kurz und nach oben springen.
   const seen = useRef(new Map<number, { key: number; who?: Person; data: AchData }>()); const last = useRef(0);
   if (fresh) seen.current.set(key, { key, who: friend, data: fresh });
-  useEffect(() => { if (fresh?.progress === 'ok' && !key && fresh.items.length) onOwn({ unlocked: fresh.items.filter((a) => a.unlocked).length, total: fresh.items.length }); }, [fresh, key]);
+  useEffect(() => { if (fresh?.progress === 'ok' && !key && fresh.items.length) onOwn({ unlocked: fresh.items.filter((a) => a.unlocked).length, total: fresh.items.length }, [...new Set(fresh.items.flatMap((a) => (a.unlocked && a.set?.dlc ? [a.set.dlc] : [])))]); }, [fresh, key]);
   const view = seen.current.get(key) ?? (error ? undefined : seen.current.get(last.current));
   const waiting = !!view && view.key !== key;
   useEffect(() => { if (!waiting && view) last.current = view.key; });
@@ -156,6 +196,18 @@ function Achievements({ game, friends, onOwn }: { game: Game; friends: Person[];
   }, [view?.key, waiting]);
   const { say } = useApp();
   const [picked, setFilter] = useState<'all' | 'open' | 'miss'>('all'); const [reveal, setReveal] = useState<Set<string>>(new Set());
+  // Auswahl, solange Achievements einem DLC zugeordnet werden.
+  const [chosen, setChosen] = useState<Set<string> | null>(null); const lastPick = useRef(-1); const [target, setTarget] = useState(''); const [saving, setSaving] = useState(false);
+  const { data: dlcs } = useLoad<{ items: Dlc[] }>(chosen ? `/games/${game.id}/dlcs` : null);
+  const choose = (shown: Achievement[], i: number, range: boolean) => setChosen((c) => {
+    const next = new Set(c); const on = !next.has(shown[i].id); const from = range && lastPick.current >= 0 ? lastPick.current : i;
+    shown.slice(Math.min(from, i), Math.max(from, i) + 1).forEach((a) => (on ? next.add(a.id) : next.delete(a.id))); lastPick.current = i; return next;
+  });
+  const assign = async () => {
+    setSaving(true);
+    try { await api('PUT', `/games/${game.id}/sets`, { achievementIds: [...chosen!], dlc: target }); await reload(); setChosen(new Set()); lastPick.current = -1; say('Zuordnung gespeichert'); } catch (e) { say((e as Error).message); }
+    setSaving(false);
+  };
   const toggle = async (a: Achievement) => {
     const on = !a.missable.mine;
     const apply = (v: boolean) => setData((d) => ({ ...d, items: d.items.map((x) => (x.id === a.id ? { ...x, missable: { ...x.missable, mine: v } } : x)) }));
@@ -170,8 +222,14 @@ function Achievements({ game, friends, onOwn }: { game: Game; friends: Person[];
     if (data.state === 'none') return <p className="muted">Dieses Spiel hat keine Achievements.</p>;
     const filter = picked === 'open' && data.progress !== 'ok' ? 'all' : picked;
     const got = data.items.filter((a) => a.unlocked).length; const miss = data.items.filter(isMiss);
+    const sets = [...new Map(data.items.map((a) => [a.set?.name ?? '', a.set])).entries()].sort(([a], [b]) => Number(!!a) - Number(!!b)).map(([name]) => name);
+    const picking = !who && !waiting ? chosen : null;
     const shown = data.items.filter((a) => (filter === 'miss' ? isMiss(a) : filter === 'open' ? !a.unlocked : true))
       .sort((a, b) => Number(isMiss(b) && !b.unlocked) - Number(isMiss(a) && !a.unlocked));
+    // Erst nach Hauptspiel und DLC, innerhalb davon bleibt die Reihenfolge.
+    if (sets.length > 1) shown.sort((a, b) => sets.indexOf(a.set?.name ?? '') - sets.indexOf(b.set?.name ?? ''));
+    const head = (name: string) => { const all = data.items.filter((a) => (a.set?.name ?? '') === name); const n = all.filter((a) => a.unlocked).length; const dlc = all[0].set?.dlc;
+      return <li className="ach-set" data-id={`set-${name}`}><h3>{name || 'Hauptspiel'}</h3>{dlc && <span className="tag">DLC</span>}<span className="muted">{data.progress === 'ok' ? `${n} von ${all.length}` : all.length}</span>{data.progress === 'ok' && n === all.length && <Medal size={26} />}</li>; };
     return <>
       {data.progress === 'ok' ? got === data.items.length && <p className="perfect-note"><Medal size={52} /><span><strong>Alle {got} Achievements freigeschaltet</strong>{who ? `${who.username} hat dieses Spiel komplett gemeistert.` : 'Du hast dieses Spiel komplett gemeistert.'}</span></p>
         : who ? <p className="muted">{data.progress === 'failed' ? <>Der Fortschritt von {who.username} ist gerade nicht abrufbar. <button className="link" onClick={reload}>Noch einmal versuchen</button></>
@@ -184,10 +242,13 @@ function Achievements({ game, friends, onOwn }: { game: Game; friends: Person[];
       {game.source === 'steam' && miss.length === 0 && <p className="hint"><TriangleAlert size={16} />Steam verrät nicht, welche Achievements verpassbar sind. Markiere sie hier selbst, deine Freunde sehen die Markierung auch.</p>}
       <div className="tabs small"><button aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>Alle<span className="count">{data.items.length}</span></button>
         {data.progress === 'ok' && <button aria-pressed={filter === 'open'} onClick={() => setFilter('open')}>Offen<span className="count">{data.items.length - got}</span></button>}
-        <button aria-pressed={filter === 'miss'} onClick={() => setFilter('miss')}>Verpassbar<span className="count">{miss.length}</span></button></div>
-      <ul className="achs" ref={list}>{shown.map((a) => {
+        <button aria-pressed={filter === 'miss'} onClick={() => setFilter('miss')}>Verpassbar<span className="count">{miss.length}</span></button>
+        {data.assign && !who && <button aria-pressed={!!chosen} onClick={() => { setChosen(chosen ? null : new Set()); lastPick.current = -1; }}>DLC zuordnen</button>}</div>
+      {picking && <p className="hint">Steam trennt bei diesem Spiel nicht nach DLC. Wähle Achievements aus und ordne sie unten zu. Mit gedrückter Umschalttaste markierst du einen ganzen Bereich. Deine Freunde sehen die Zuordnung auch.</p>}
+      <ul className="achs" ref={list}>{shown.map((a, i) => {
         const secret = a.hidden && (!a.unlocked || !!who) && !reveal.has(a.id); const m = a.missable;
-        return <li key={a.id} data-id={a.id} className={`${isMiss(a) ? 'miss' : ''} ${a.unlocked === false ? 'locked' : ''}`}>
+        return <Fragment key={a.id}>{sets.length > 1 && (i === 0 || shown[i - 1].set?.name !== a.set?.name) && head(a.set?.name ?? '')}<li data-id={a.id} className={`${isMiss(a) ? 'miss' : ''} ${a.unlocked === false ? 'locked' : ''}`}>
+          {picking && <input type="checkbox" aria-label={`${a.title} auswählen`} checked={picking.has(a.id)} onChange={() => { /* onClick kennt die Umschalttaste */ }} onClick={(e) => choose(shown, i, e.shiftKey)} />}
           {a.icon ? <img src={a.icon} alt="" width="48" height="48" loading="lazy" /> : <span className="ach-blank" />}
           <div className="grow"><strong>{a.title}</strong>
             {secret ? <button className="link" onClick={() => setReveal(new Set(reveal).add(a.id))}>Versteckt, Beschreibung anzeigen</button> : <span className="ach-desc">{a.desc || 'Steam gibt zu diesem versteckten Achievement keine Beschreibung heraus.'}</span>}
@@ -195,8 +256,9 @@ function Achievements({ game, friends, onOwn }: { game: Game; friends: Person[];
           </div>
           <div className="ach-miss">{isMiss(a) && <span className="miss-label" title={m.official ? 'Laut RetroAchievements' : m.friends.length ? `Markiert von ${m.friends.join(', ')}` : 'Von dir markiert'}><TriangleAlert size={14} />Verpassbar</span>}
             {!m.official && <button className="link" aria-pressed={m.mine} onClick={() => toggle(a)}>{m.mine ? 'Markierung aufheben' : m.friends.length ? 'Auch markieren' : 'Als verpassbar markieren'}</button>}</div>
-        </li>;
+        </li></Fragment>;
       })}</ul>
+      {picking && <div className="assign-bar"><strong>{picking.size} ausgewählt</strong><select aria-label="Zuordnen zu" value={target} onChange={(e) => setTarget(e.target.value)}><option value="">Hauptspiel</option>{dlcs?.items.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select><button className="primary" disabled={!picking.size || saving} onClick={assign}>Zuordnen</button><button onClick={() => setChosen(null)}>Fertig</button></div>}
       {shown.length === 0 && <p className="muted">{filter === 'miss' ? 'Keine verpassbaren Achievements markiert.' : 'Alles freigeschaltet.'}</p>}
     </>;
   };

@@ -19,6 +19,7 @@ export async function fakeFetch(url, init) {
   }
   if (u.pathname === '/api/appdetails') {
     const ids = q.get('appids').split(',');
+    if (q.get('filters') === 'basic') return json({ [ids[0]]: { success: true, data: { dlc: ['620', '1145360'].includes(ids[0]) ? [999] : undefined } } });
     if (q.get('filters')) return json(Object.fromEntries(ids.map((id) => [id, steam[id] ? { success: true, data: { price_overview: priceOf(id) } } : { success: false }])));
     const [id] = ids; const g = steam[id];
     if (!g) return json({ [id]: { success: false } });
@@ -70,9 +71,10 @@ export async function fakeFetch(url, init) {
     return json(games.filter((g) => (id ? g.id === Number(id) : g.name.toLowerCase().includes(q2))));
   }
   if (u.pathname.includes('GetGameAchievements')) {
-    return json({ response: { achievements: [
+    const own = q.get('appid') === '1145360';
+    return json({ response: { groups: [{ groupid: 0, localized_name: '', dlcappid: 0 }, ...(own ? [{ groupid: 1, localized_name: 'Erweiterung', dlcappid: 999 }] : [])], achievements: [
       { internal_name: 'ACH.WAKE_UP', localized_name: 'Weckruf', localized_desc: 'Überleben Sie die manuelle Überbrückung', icon: 'a.jpg', hidden: false, player_percent_unlocked: '92.6' },
-      { internal_name: 'ACH.PARTY', localized_name: 'Party für einen', localized_desc: 'Finden Sie den versteckten Raum, bevor der Fahrstuhl abfährt', icon: 'b.jpg', hidden: false, player_percent_unlocked: '8.1' },
+      { internal_name: 'ACH.PARTY', groupid: own ? 1 : 0, localized_name: 'Party für einen', localized_desc: 'Finden Sie den versteckten Raum, bevor der Fahrstuhl abfährt', icon: 'b.jpg', hidden: false, player_percent_unlocked: '8.1' },
       { internal_name: 'ACH.SECRET', localized_name: 'Mondschein', localized_desc: '', icon: 'c.jpg', hidden: true, player_percent_unlocked: '55.0' },
     ] } });
   }

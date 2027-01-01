@@ -17,6 +17,7 @@ Jede Änderung auf `main` wird getestet und die Oberfläche automatisch veröffe
 ## Gut zu wissen
 
 - **Verpassbare Achievements:** RetroAchievements liefert diese Angabe mit. Steam nicht, dort markierst du sie selbst. Freunde sehen deine Markierungen.
+- **DLCs:** Welche Achievements zu einem DLC gehören, kommt von Steam, sofern das Studio es eingetragen hat. Für einige Spiele steht es in `supabase/functions/api/sets.js`, sonst ordnen die Nutzer selbst zu. Welche DLCs jemand besitzt, gibt Steam nicht öffentlich heraus, deshalb lässt sich die eigene Kaufübersicht einfügen.
 - **RetroAchievements** braucht deinen kostenlosen API-Schlüssel (im Konto eintragen). Steam braucht keinen: Den eigenen Fortschritt liest die App nach „Mit Steam verbinden“ aus dem öffentlichen Profil. Ändert Steam diese Seite, muss `steamUnlockedPublic` in `sources.js` angepasst werden.
 - **Suche:** Sie fragt Steam, RetroAchievements und die Spieledatenbank IGDB gleichzeitig. Die Spielelisten von RetroAchievements liegen in der eigenen Datenbank und werden wöchentlich erneuert. Der Zugang zu IGDB (kostenlos, über ein Twitch-Konto) steht als `IGDB_CLIENT_ID` und `IGDB_CLIENT_SECRET` in den Secrets der Supabase-Funktion. Fehlt er, findet die Suche nur Spiele von Steam und RetroAchievements.
 - **Preise:** Steam fragt die App direkt. GOG ebenfalls. Den günstigsten Preis aller offiziellen PC-Shops liefert GG.deals, dafür steht ein kostenloser Schlüssel als `GGDEALS_KEY` in den Secrets der Supabase-Funktion. Switch-Preise kommen vom Nintendo eShop.

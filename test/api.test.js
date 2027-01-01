@@ -1,3 +1,4 @@
+import { withSets } from '../supabase/functions/api/sets.js';
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { createApp, youtubeId } from '../supabase/functions/api/app.js';
@@ -97,6 +98,35 @@ test('Steam-Achievements: verpassbar markieren, Freunde sehen die Markierung', a
   await a('PATCH', '/me', { steamKey: 'KEY', steamId: 'https://steamcommunity.com/profiles/76561197960287930/' });
   const p = (await a('GET', `/games/${id}/achievements`)).body;
   assert.equal(p.progress, 'ok'); assert.equal(p.items[0].unlocked, true); assert.equal(p.items[1].unlocked, false);
+});
+
+test('DLCs: Zuordnung von Steam, eigene Zuordnung, Besitz', async () => {
+  await db.run('DELETE FROM app.attempts');
+  const [a, b] = [await user(), await user()]; await befriend(a, b); const sets = async (c, id) => (await c('GET', `/games/${id}/achievements`)).body;
+  const hades = await add(a, { source: 'steam', extId: '1145360', status: 'playing' }); const portal = await add(a, { source: 'steam', extId: '620', status: 'playing' });
+  const given = await sets(a, hades); assert.equal(given.assign, false); assert.deepEqual(given.items.map((x) => x.set), [null, { dlc: '999', name: 'Erweiterung' }, null]);
+  await a('PATCH', '/me', { steamKey: 'KEY' }); await db.run('DELETE FROM app.achievement_cache WHERE game_id = ?', hades); assert.equal((await sets(a, hades)).items.length, 1); await a('PATCH', '/me', { steamKey: '' });
+  const free = await sets(a, portal); assert.equal(free.assign, true); assert.ok(free.items.every((x) => x.set === null));
+  for (const body of [{}, { achievementIds: ['gibtsnicht'], dlc: '999' }, { achievementIds: ['ACH.PARTY'], dlc: '5' }]) assert.ok((await a('PUT', `/games/${portal}/sets`, body)).status >= 400);
+  assert.equal((await a('PUT', `/games/${portal}/sets`, { achievementIds: ['ACH.PARTY', 'ACH.SECRET'], dlc: '999' })).status, 200);
+  await add(b, { source: 'steam', extId: '620', status: 'backlog' });
+  for (const c of [a, b]) assert.deepEqual((await sets(c, portal)).items.map((x) => x.set?.dlc ?? null), [null, '999', '999']);
+  await b('PUT', `/games/${portal}/sets`, { achievementIds: ['ACH.PARTY'], dlc: '' }); assert.deepEqual((await sets(b, portal)).items.map((x) => x.set?.dlc ?? null), [null, null, '999']);
+  assert.ok((await sets(await user(), portal)).items.every((x) => x.set === null));
+  const dlc = async (c) => { const d = (await c('GET', `/games/${portal}/dlcs`)).body; return [d.imported, ...d.items.map((x) => [x.id, x.name, x.mine, x.steam])]; };
+  assert.deepEqual(await dlc(a), [false, ['999', 'Erweiterung', null, false]]);
+  for (const ids of [[], ['999'], [1.5], null]) assert.equal((await a('PUT', '/me/steam-apps', { ids })).status, 400);
+  await a('PUT', '/me/steam-apps', { ids: [620, 999] }); await b('PUT', `/games/${portal}/dlcs/999`, { on: true });
+  assert.deepEqual(await dlc(a), [true, ['999', 'Erweiterung', null, true]]); assert.deepEqual(await dlc(b), [false, ['999', 'Erweiterung', true, false]]);
+  assert.equal((await b('PUT', `/games/${portal}/dlcs/5`, { on: true })).status, 404); assert.equal((await b('PUT', `/games/${hades}/dlcs/999`, { on: true })).status, 404);
+  await a('PATCH', '/me', { steamId: '76561197960287931' }); assert.equal((await dlc(a))[0], false);
+});
+
+test('DLCs: hinterlegte Zuordnung bekannter Spiele', () => {
+  const names = (appid, ids) => withSets(appid, ids.map((id) => ({ id }))).map((a) => a.set?.name ?? null);
+  assert.deepEqual(names('292030', ['LILAC', 'EP1_3', 'EP2_13']), [null, 'Hearts of Stone', 'Blood and Wine']);
+  assert.deepEqual(names('377160', ['NEW_ACHIEVEMENT_50_0', 'NEW_ACHIEVEMENT_51_0', 'NEW_ACHIEVEMENT_84_0']), [null, 'Automatron', 'Nuka-World']);
+  assert.deepEqual(withSets('292030', [{ id: 'EP1_3' }], new Map([['EP1_3', { dlc: '1', name: 'Steam' }]]))[0].set.name, 'Steam');
 });
 
 test('Steam verbinden ohne Schlüssel: nur bestätigte Anmeldungen, privates Profil wird erkannt', async () => {

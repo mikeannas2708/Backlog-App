@@ -2,6 +2,8 @@
 
 export class SourceError extends Error {}
 
+import { withSets } from './sets.js';
+
 const STORE = 'https://store.steampowered.com';
 const API = 'https://api.steampowered.com';
 const COMMUNITY = 'https://steamcommunity.com';
@@ -267,25 +269,55 @@ export function makeSources({ igdb, ggdeals, fetch = globalThis.fetch, cc = 'de'
       return out;
     },
 
+    /** Zusatzinhalte eines Spiels ohne Soundtracks und Artbooks. extra ergänzt DLCs, die Steam beim Spiel nicht mehr aufführt. */
+    async steamDlcs(appid, title, extra = []) {
+      const d = (await getJson(`${STORE}/api/appdetails?${new URLSearchParams({ appids: appid, cc, l: lang, filters: 'basic' })}`, 'Steam'))?.[appid];
+      const ids = [...new Set([...extra, ...(d?.data?.dlc ?? []).map(String)])].slice(0, 400); const out = [];
+      await Promise.all(Array.from({ length: Math.ceil(ids.length / 100) }, async (_, i) => {
+        const input = { ids: ids.slice(i * 100, i * 100 + 100).map((id) => ({ appid: Number(id) })), context: { language: lang, country_code: cc.toUpperCase() }, data_request: { include_release: true } };
+        const page = await getJson(`${API}/IStoreBrowseService/GetItems/v1/?${new URLSearchParams({ input_json: JSON.stringify(input) })}`, 'Steam');
+        out.push(...page.response?.store_items ?? []);
+      }));
+      // „The Witcher 3: Wild Hunt - Hearts of Stone“ wird zu „Hearts of Stone“.
+      const plain = (s) => s.replace(/[™®©]/g, '').trim(); const base = plain(title).replace(/\s+[—–-]\s+\S.*$/, '').toLowerCase();
+      const short = (name) => { const n = plain(name); return (n.toLowerCase().startsWith(base) && n.slice(base.length).replace(/^[\s:–—-]+/, '')) || n; };
+      return out.filter((i) => i.success === 1 && i.type === 4 && i.name).map((i) => ({
+        id: String(i.appid), name: short(i.name), at: i.release?.steam_release_date ? i.release.steam_release_date * 1000 : null, url: `${STORE}/app/${i.appid}`,
+      })).sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity) || a.name.localeCompare(b.name));
+    },
+    async igdbDlcs(extId) {
+      const [id, platform] = extId.split('-').map(Number); const part = (k) => `${k}.name,${k}.first_release_date,${k}.platforms`;
+      const [g] = await askIgdb(`fields ${part('dlcs')},${part('expansions')}; where id = ${id};`);
+      return [...g?.expansions ?? [], ...g?.dlcs ?? []].filter((x) => x.name && (!x.platforms || x.platforms.includes(platform)))
+        .map((x) => ({ id: String(x.id), name: x.name, at: x.first_release_date ? x.first_release_date * 1000 : null, url: null })).sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity));
+    },
+    /** Die Achievement-Gruppen, die das Studio bei Steam eingetragen hat. null, wenn es nur eine gibt. */
+    steamSets(d) {
+      const groups = new Map((d.response?.groups ?? []).filter((g) => g.localized_name).map((g) => [g.groupid, { dlc: g.dlcappid ? String(g.dlcappid) : null, name: g.localized_name, official: true }]));
+      const sets = new Map((d.response?.achievements ?? []).filter((a) => groups.has(a.groupid)).map((a) => [a.internal_name, groups.get(a.groupid)]));
+      return sets.size ? sets : null;
+    },
     async steamAchievements(appid, key) {
+      const list = getJson(`${API}/IPlayerService/GetGameAchievements/v1/?${new URLSearchParams({ appid, language: lang })}`, 'Steam');
       if (key) {
+        const sets = list.then((d) => this.steamSets(d), () => null);
         const d = await getJson(`${API}/ISteamUserStats/GetSchemaForGame/v2/?${new URLSearchParams({ key, appid, l: lang })}`, 'Steam');
         const pct = new Map();
         try {
           const g = await getJson(`${API}/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/?gameid=${appid}`, 'Steam');
           for (const a of g.achievementpercentages?.achievements ?? []) pct.set(a.name, Number(a.percent));
         } catch { /* Seltenheit ist nur Beiwerk */ }
-        return (d.game?.availableGameStats?.achievements ?? []).map((a) => ({
+        return withSets(appid, (d.game?.availableGameStats?.achievements ?? []).map((a) => ({
           id: a.name, title: a.displayName, desc: a.description ?? '', icon: https(a.icon),
           hidden: !!a.hidden, percent: pct.get(a.name) ?? null, missable: false,
-        }));
+        })), await sets);
       }
-      const d = await getJson(`${API}/IPlayerService/GetGameAchievements/v1/?${new URLSearchParams({ appid, language: lang })}`, 'Steam');
-      return (d.response?.achievements ?? []).map((a) => ({
+      const d = await list;
+      return withSets(appid, (d.response?.achievements ?? []).map((a) => ({
         id: a.internal_name, title: a.localized_name, desc: a.localized_desc ?? '',
         icon: a.icon ? `https://shared.akamai.steamstatic.com/community_assets/images/apps/${appid}/${a.icon}` : null,
         hidden: !!a.hidden, percent: a.player_percent_unlocked == null ? null : Number(a.player_percent_unlocked), missable: false,
-      }));
+      })), this.steamSets(d));
     },
 
     async steamUnlocked(appid, key, steamid) {
