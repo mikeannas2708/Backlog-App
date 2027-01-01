@@ -30,6 +30,15 @@ export async function fakeFetch(url, init) {
       release_date: { coming_soon: false, date: '18. Apr. 2011' },
     } } });
   }
+  if (u.pathname.includes('IStoreBrowseService/GetItems')) {
+    return json({ response: { store_items: JSON.parse(q.get('input_json')).ids.map(({ appid }) => (steam[appid] || appid === 999 ? {
+      id: appid, appid, success: 1, type: appid === 999 ? 4 : 0, name: steam[appid]?.[0] ?? 'Erweiterung', tags: [{ tagid: 4182 }, { tagid: 19 }, { tagid: 122 }],
+      assets: { asset_url_format: `steam/apps/${appid}/${'${FILENAME}'}?t=1`, library_capsule: 'abc/library_capsule.jpg', header: 'abc/header.jpg', small_capsule: 'abc/capsule_231x87.jpg' },
+    } : { id: appid, success: 15, name: '', appid: 0 })) } });
+  }
+  if (u.pathname.includes('ICommunityService/GetApps')) {
+    return json({ response: { apps: [...q].filter(([k]) => k.startsWith('appids')).map(([, id]) => ({ 224060: { appid: 224060, name: 'Deadpool', app_type: 1 }, 228980: { appid: 228980, name: 'Redistributables', app_type: 4 } })[id] ?? { appid: Number(id) }) } });
+  }
   if (u.pathname.includes('GetGameAchievements')) {
     return json({ response: { achievements: [
       { internal_name: 'ACH.WAKE_UP', localized_name: 'Weckruf', localized_desc: 'Überleben Sie die manuelle Überbrückung', icon: 'a.jpg', hidden: false, player_percent_unlocked: '92.6' },

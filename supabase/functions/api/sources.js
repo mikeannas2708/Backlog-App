@@ -16,6 +16,11 @@ const https = (u) => (typeof u === 'string' ? u.replace(/^http:/, 'https:') : nu
 const noRaUser = (user) => `RetroAchievements kennt den Nutzernamen „${user}“ nicht. Prüfe die Schreibweise im Konto.`;
 const norm = (s) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, ' ').trim();
 
+/** Steams Schlagwort-Nummern für die Genres, benannt wie im deutschen Shop. */
+const GENRE_TAGS = new Map(Object.entries({
+  19: 'Action', 21: 'Abenteuer', 122: 'Rollenspiel', 9: 'Strategie', 599: 'Simulationen', 492: 'Indie', 597: 'Gelegenheitsspiele', 699: 'Rennspiele', 701: 'Sport', 128: 'MMO',
+}));
+
 export function makeSources({ fetch = globalThis.fetch, cc = 'de', lang = 'german' } = {}) {
   async function getJson(url, label) {
     let res;
@@ -60,6 +65,39 @@ export function makeSources({ fetch = globalThis.fetch, cc = 'de', lang = 'germa
         platform: 'Steam', developer: (g.developers ?? []).join(', '), released: g.release_date?.date ?? null,
         price: g.is_free ? { free: true } : price(g.price_overview) ?? null,
       };
+    },
+
+    /** Titel, Cover und Genres für bis zu 1000 Nummern. Erweiterungen, Demos, Programme und Unbekanntes fallen heraus. */
+    async steamApps(appids) {
+      const chunk = (a, n) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
+      const ask = async (ids) => {
+        const input = {
+          ids: ids.map((id) => ({ appid: Number(id) })), context: { language: lang, country_code: cc.toUpperCase() },
+          data_request: { include_assets: true, include_tag_count: 10 },
+        };
+        const d = await getJson(`${API}/IStoreBrowseService/GetItems/v1/?${new URLSearchParams({ input_json: JSON.stringify(input) })}`, 'Steam');
+        return d.response?.store_items ?? [];
+      };
+      const items = (await Promise.all(chunk(appids, 200).map(ask))).flat();
+      const games = items.filter((i) => i.success === 1 && i.type === 0 && i.name).map((i) => {
+        const file = (name) => (i.assets?.[name] && i.assets.asset_url_format
+          ? `https://shared.akamai.steamstatic.com/store_item_assets/${i.assets.asset_url_format.replace('${FILENAME}', i.assets[name])}` : null);
+        return {
+          id: String(i.appid), title: i.name, cover: file('library_capsule') ?? `${STEAM_ASSETS}/${i.appid}/library_600x900.jpg`, header: file('header'), thumb: file('small_capsule'),
+          genres: (i.tags ?? []).map((t) => GENRE_TAGS.get(String(t.tagid))).filter(Boolean),
+        };
+      });
+      // Nicht mehr verkaufte Spiele kennt nur noch die Community.
+      const known = new Set(items.filter((i) => i.success === 1).map((i) => String(i.appid)));
+      const gone = await Promise.all(chunk(appids.filter((id) => !known.has(id)), 100).map(async (ids) => {
+        const q = new URLSearchParams({ language: '1' }); ids.forEach((id, i) => q.set(`appids[${i}]`, id));
+        return (await getJson(`${API}/ICommunityService/GetApps/v1/?${q}`, 'Steam')).response?.apps ?? [];
+      }));
+      for (const a of gone.flat()) {
+        if (a.app_type !== 1 || !a.name) continue;
+        games.push({ id: String(a.appid), title: a.name, cover: `${STEAM_ASSETS}/${a.appid}/library_600x900.jpg`, header: `${STEAM_ASSETS}/${a.appid}/header.jpg`, thumb: `${STEAM_ASSETS}/${a.appid}/capsule_231x87.jpg`, genres: [], gone: true });
+      }
+      return games;
     },
 
     /** Preise für viele Spiele in einer Anfrage. Steam erlaubt das nur mit filters=price_overview. */

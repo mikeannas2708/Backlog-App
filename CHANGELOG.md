@@ -2,6 +2,11 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.7.0 (2027-01-01)
+
+- Neu: Du kannst alle Spiele aus deiner Steam-Bibliothek auf einmal importieren, ohne API-Schlüssel. Du findest es unter „Hinzufügen“ und im Konto.
+- Du wählst vorher aus, welche Spiele in welche Liste kommen. Erweiterungen, Demos und Programme lässt die App weg.
+
 ## 1.6.1 (2027-01-01)
 
 - Besser: Schlüssel und Nutzername von RetroAchievements werden schon beim Speichern geprüft.

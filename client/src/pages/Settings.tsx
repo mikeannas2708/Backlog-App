@@ -1,4 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useApp } from '../main';
 import { startSteam } from '../steam';
@@ -29,6 +30,7 @@ export function SettingsPage() {
     <section><h2>Steam</h2>
       {me.steamId ? <><p>Verbunden mit <Ext href={`https://steamcommunity.com/profiles/${me.steamId}`}>deinem Steam-Profil</Ext>. Damit dein Fortschritt erscheint, müssen deine Spieldetails auf Steam <Ext href="https://steamcommunity.com/my/edit/settings">öffentlich sein</Ext>.</p><div><button onClick={disconnect}>Verbindung trennen</button></div></>
         : <><p>Melde dich einmal bei Steam an, dann siehst du bei jedem Spiel, welche Achievements du schon hast. Dein Steam-Passwort gibst du nur bei Steam ein.</p><div><button className="primary" onClick={startSteam}>Mit Steam verbinden</button></div></>}
+      <p><Link to="/steam-import">Alle Steam-Spiele importieren</Link></p>
       {me.hasSteamKey && <p>{key(true, 'steamKey')}</p>}</section>
     <section><h2>Passwort ändern</h2><Form button="Passwort ändern" onSave={(d) => api('POST', '/me/password', d)}><label>Aktuelles Passwort<input name="password" type="password" required autoComplete="current-password" /></label><label>Neues Passwort<input name="newPassword" type="password" required minLength={8} autoComplete="new-password" /></label></Form></section>
     <section><h2>Notfallcode</h2><p>{me.hasRecovery ? 'Mit deinem Notfallcode kannst du ein vergessenes Passwort zurücksetzen. Ein neuer Code macht den alten ungültig.' : 'Mit einem Notfallcode kannst du dein Passwort zurücksetzen, falls du es vergisst.'}</p>

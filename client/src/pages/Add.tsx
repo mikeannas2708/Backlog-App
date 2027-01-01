@@ -33,6 +33,7 @@ export function AddPage() {
     <h1>Spiel hinzufügen</h1>
     <div className="tabs">{SOURCES.map(([k, l]) => <button key={k} aria-pressed={k === source} onClick={() => { setSource(k); setError(null); }}>{l}</button>)}</div>
     <label className="inline">Liste<select value={status} onChange={(e) => setStatus(e.target.value as Status)}>{Object.entries(STATUS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+    {source === 'steam' && <p className="news"><span>Du hast viele Spiele bei Steam?</span><Link to="/steam-import">Ganze Bibliothek importieren</Link></p>}
     <ErrorNote text={error} />
     {source === 'manual' ? <Manual busy={!!busy} add={(b) => add(b, 'manual')} />
       : source === 'ra' && !me.hasRaKey ? <Empty title="RetroAchievements verbinden"><p>Für Retro-Spiele braucht die App deinen kostenlosen API-Schlüssel von RetroAchievements.</p><Link className="button primary" to="/einstellungen">Schlüssel hinterlegen</Link></Empty>

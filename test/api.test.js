@@ -154,6 +154,25 @@ test('Wishlist: Angebote, gebündelte Preisabfrage, Ausfall von Steam', async ()
   assert.equal(off.fresh, false); assert.equal(off.items.length, 2); assert.equal(off.items.find((x) => x.game.id === id).game.price.final, 612);
 });
 
+test('Steam-Bibliothek importieren: nur Spiele, nichts doppelt, Details beim Öffnen', async () => {
+  const c = await user();
+  await db.run("DELETE FROM app.games WHERE source = 'steam'");
+  await add(c, { source: 'steam', extId: '620', status: 'done' });
+  const appids = [620, 367520, 999, 224060, 228980, 77];
+  const lib = (await c('POST', '/steam/library', { appids })).body;
+  assert.deepEqual(lib.map((g) => [g.title, g.have, g.gone]), [['Portal 2', 'done', false], ['Hollow Knight', null, false], ['Deadpool', null, true]]);
+  assert.deepEqual((await c('POST', '/steam/import', { appids, status: 'backlog' })).body, { added: 2 });
+  assert.deepEqual((await c('POST', '/steam/import', { appids, status: 'playing' })).body, { added: 0 });
+  const items = (await c('GET', '/entries')).body;
+  const hk = items.find((x) => x.game.title === 'Hollow Knight');
+  assert.deepEqual([items.length, hk.entry.status, hk.entry.tags], [3, 'backlog', ['Action', 'Rollenspiel']]);
+  assert.equal(items.find((x) => x.game.title === 'Portal 2').entry.status, 'done');
+  const { game } = (await c('GET', `/games/${hk.game.id}`)).body;
+  assert.match(game.description, /Königreich/); assert.match(game.cover, /abc\/library_capsule/); assert.equal(game.price.final, 1479);
+  for (const bad of [[], ['x'], 'abc', Array(1001).fill(1)]) assert.equal((await c('POST', '/steam/library', { appids: bad })).status, 400);
+  assert.equal((await c('POST', '/steam/import', { appids, status: 'wishlist' })).status, 400);
+});
+
 test('Freunde: nur geteilte Listen, keine Notizen, Empfehlungen', async () => {
   const [a, b, x] = [await user(), await user(), await user()];
   const manual = await add(a, { source: 'manual', title: 'Mein Modul', tags: ['Retro', 'retro'], status: 'done', trailerUrl: 'https://youtu.be/dQw4w9WgXcQ' });

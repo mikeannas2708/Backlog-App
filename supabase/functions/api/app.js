@@ -369,6 +369,31 @@ export function createApp({ db, sources, config }) {
     res.status(201).json({ gameId: game.id });
   });
 
+  // ---------- Steam-Bibliothek ----------
+  const appidList = (v, max) => {
+    if (!Array.isArray(v) || !v.length || v.length > max || !v.every((x) => /^[1-9]\d{0,9}$/.test(String(x)) && Number(x) < 2 ** 32)) fail(400, 'Diese Spieleliste ist ungültig.');
+    return [...new Set(v.map(String))];
+  };
+  api.post('/steam/library', async (req, res) => {
+    const games = await sources.steamApps(appidList(req.body?.appids, 1000));
+    const have = new Map((await db.all("SELECT g.ext_id, e.status FROM app.entries e JOIN app.games g ON g.id = e.game_id WHERE e.user_id = ? AND g.source = 'steam'", req.user.id)).map((x) => [x.ext_id, x.status]));
+    res.json(games.map((g) => ({ extId: g.id, title: g.title, thumb: g.thumb, gone: !!g.gone, have: have.get(g.id) ?? null })));
+  });
+  /** Titel und Bilder kommen immer frisch von Steam, nie vom Browser, weil sich alle Nutzer die Spieldaten teilen. */
+  api.post('/steam/import', async (req, res) => {
+    const status = req.body?.status;
+    if (!STATUSES.includes(status) || status === 'wishlist') fail(400, 'Bitte wähle eine Liste.');
+    const games = await sources.steamApps(appidList(req.body?.appids, 200));
+    // meta_at 0: Beschreibung, Trailer und Preis lädt die App beim ersten Öffnen des Spiels nach.
+    await db.run(`INSERT INTO app.games (source, ext_id, title, cover, header, genres, platform)
+            SELECT 'steam', x.id, x.title, x.cover, x.header, x.genres::text, 'Steam' FROM jsonb_to_recordset(?::text::jsonb) AS x(id text, title text, cover text, header text, genres jsonb)
+            ON CONFLICT (source, ext_id) DO NOTHING`, JSON.stringify(games));
+    const added = await db.run(`INSERT INTO app.entries (user_id, game_id, status, tags, created_at)
+            SELECT ?::int, g.id, ?, g.genres, ? FROM app.games g WHERE g.source = 'steam' AND g.ext_id IN (SELECT jsonb_array_elements_text(?::text::jsonb))
+            ON CONFLICT (user_id, game_id) DO NOTHING`, req.user.id, status, Date.now(), JSON.stringify(games.map((g) => g.id)));
+    res.json({ added });
+  });
+
   const listEntries = async (userId, own) => {
     const entries = await db.all('SELECT * FROM app.entries WHERE user_id = ? ORDER BY created_at DESC, id DESC', userId);
     const games = new Map((await db.all('SELECT g.* FROM app.games g JOIN app.entries e ON e.game_id = g.id WHERE e.user_id = ?', userId)).map((g) => [g.id, g]));
@@ -388,6 +413,7 @@ export function createApp({ db, sources, config }) {
     if (g.source === 'steam' && g.meta_at < Date.now() - 7 * 24 * HOUR) {
       try {
         const m = await sources.steamGame(g.ext_id);
+        m.cover = g.cover ?? m.cover;
         await db.run(`UPDATE app.games SET meta_at = ?, price_at = ?, ${META.map((k) => `${k} = ?`).join(',')} WHERE id = ?`, Date.now(), Date.now(), ...metaValues(m), g.id);
       } catch { /* die gespeicherten Daten reichen */ }
     } else await refreshPrices([g]);

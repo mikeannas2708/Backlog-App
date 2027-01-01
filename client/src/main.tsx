@@ -6,6 +6,7 @@ import { HashRouter, Link, Navigate, NavLink, Outlet, Route, Routes, useLocation
 import { Library, Plus, Settings, Tag, Users } from 'lucide-react';
 import { api, ApiError, session, type Me } from './api';
 import { Auth } from './pages/Auth';
+import { ImportPage } from './pages/Import';
 import { LibraryPage } from './pages/Library';
 import { AddPage } from './pages/Add';
 import { GamePage } from './pages/Game';
@@ -79,6 +80,7 @@ function App() {
     <Route index element={<LibraryPage />} />
     <Route path="wishlist" element={<WishlistPage />} />
     <Route path="hinzufuegen" element={<AddPage />} />
+    <Route path="steam-import" element={<ImportPage />} />
     <Route path="spiel/:id" element={<GamePage />} />
     <Route path="freunde" element={<FriendsPage />} />
     <Route path="freunde/:id" element={<FriendPage />} />
