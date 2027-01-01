@@ -2,6 +2,12 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.15.0 (2027-01-01)
+
+- Neu: Hast du alle Achievements eines Spiels, bekommt es eine Goldmedaille und eine goldene Umrandung.
+- Neu: Deine eigene Profilseite mit Statistik, Lieblingsspielen, Medaillen und einem kurzen Text über dich. Deine Freunde sehen sie genauso.
+- Die Listenansicht zeigt, wie viele Achievements du schon hast.
+
 ## 1.14.1 (2027-01-01)
 
 - Besser: Der Hinweis auf eine neue Version lässt sich schließen.

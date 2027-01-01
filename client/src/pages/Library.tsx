@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Check, Heart, LayoutGrid, List, Menu } from 'lucide-react';
-import { api, STATUS, useLoad, type Entry, type Item, type Status } from '../api';
+import { api, perfect, STATUS, useLoad, useProgressSync, type Entry, type Item, type Status } from '../api';
 import { Feed, type FeedData } from './Feed';
 import { useApp } from '../main';
-import { Cover, Empty, ErrorNote, GameTile, Loading, Stars } from '../ui';
+import { Cover, Empty, ErrorNote, GameTile, Medal, Loading, Stars } from '../ui';
 
 const TABS: Status[] = ['backlog', 'playing', 'done', 'dropped'];
 const EMPTY: Record<string, string> = {
@@ -70,11 +70,12 @@ export function GameList({ items, tabs = TABS, base = true, from, onChange }: { 
       <div className="views" role="group" aria-label="Ansicht">{([['kacheln', 'Kachelansicht', LayoutGrid], ['liste', 'Listenansicht', List]] as const).map(([k, l, Icon]) => <button key={k} className="icon" aria-label={l} title={l} aria-pressed={view === k} onClick={() => choose(k)}><Icon size={20} /></button>)}</div>
       <select aria-label="Sortieren" value={sort} onChange={(e) => set('sort', e.target.value)}>{Object.entries(SORT).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</select>
     </div>}
-    {shown.length ? view === 'liste' ? <ul className="rows games">{shown.map((item) => { const { game, entry } = item; return <li key={game.id}>
+    {shown.length ? view === 'liste' ? <ul className="rows games">{shown.map((item) => { const { game, entry } = item; return <li key={game.id} className={perfect(entry) ? 'perfect' : ''}>
       <Link className="row-link" to={`/spiel/${game.id}${from ? `?von=${from}` : ''}`}><div className="mini"><Cover game={game} /></div>
-        <div className="grow"><strong>{game.title}</strong><span className="muted">{[game.platform, ...entry.tags.slice(0, 3)].filter(Boolean).join(', ')}</span></div></Link>
+        <div className="grow"><strong>{game.title}</strong><span className="muted">{[game.platform, ...entry.tags.slice(0, 3)].filter(Boolean).join(', ')}</span>{entry.achievements && <span className="muted">{entry.achievements.unlocked} von {entry.achievements.total} Achievements</span>}</div></Link>
+      {perfect(entry) && <Medal size={38} />}
       {entry.rating ? <Stars value={entry.rating} /> : null}{onChange ? picker(item) : entry.favorite && <HeartMark />}</li>; })}</ul>
-      : <ul className="grid">{shown.map((item) => { const { game, entry } = item; return <GameTile key={game.id} game={game} from={from} overlay={entry.favorite && <HeartMark />}>
+      : <ul className="grid">{shown.map((item) => { const { game, entry } = item; return <GameTile key={game.id} game={game} from={from} perfect={perfect(entry)} overlay={entry.favorite && <HeartMark />}>
       <div className="tile-meta">{entry.rating ? <Stars value={entry.rating} /> : <span className="muted">{game.platform ?? entry.tags[0] ?? ''}</span>}</div>{onChange && <MoveMenu item={item} busy={moving.has(game.id)} change={(c) => change(item, c)} />}
     </GameTile>; })}</ul>
       : inTab.length ? <Empty title="Kein Treffer"><button onClick={() => setParams({ liste: tab }, { replace: true })}>Filter zurücksetzen</button></Empty>
@@ -84,6 +85,7 @@ export function GameList({ items, tabs = TABS, base = true, from, onChange }: { 
 
 export function LibraryPage() {
   const { data, error, reload, setData } = useLoad<Item[]>('/entries'); const { refresh, say } = useApp();
+  useProgressSync(!!data, (byGame) => setData((d) => d.map((i) => (byGame.has(i.game.id) ? { ...i, entry: { ...i.entry, achievements: byGame.get(i.game.id)! } } : i))));
   const change = async ({ game }: Item, c: Change) => {
     try {
       const entry = await api<Entry>('PATCH', `/entries/${game.id}`, c);

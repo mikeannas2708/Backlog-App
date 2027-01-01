@@ -175,7 +175,8 @@ export function makeSources({ fetch = globalThis.fetch, cc = 'de', lang = 'germa
       if (!user || !schema) return null;
       if (!Object.keys(user.achievements ?? {}).length && !Object.keys(user.groups ?? {}).length) return null;
       const names = new Map(schema.groups.flatMap((g) => g.achievements).map((a) => [String(a.internal_key), a.api_name]));
-      return new Map(Object.entries(user.achievements ?? {}).filter(([k, a]) => a.unlocked && names.has(k)).map(([k, a]) => [names.get(k), a.unlock_time * 1000 || null]));
+      // total sagt, wie viele Achievements das Spiel insgesamt hat.
+      return Object.assign(new Map(Object.entries(user.achievements ?? {}).filter(([k, a]) => a.unlocked && names.has(k)).map(([k, a]) => [names.get(k), a.unlock_time * 1000 || null])), { total: names.size });
     },
 
     /** Fragt Steam, ob die Anmeldung echt ist. Jede Bestätigung gilt bei Steam nur einmal. */
@@ -204,6 +205,17 @@ export function makeSources({ fetch = globalThis.fetch, cc = 'de', lang = 'germa
         if ([401, 403].includes(e.status)) throw e;
         if ([404, 422].includes(e.status) && user) throw new SourceError(noRaUser(user));
       }
+    },
+
+    /** Fortschritt in allen Spielen auf einmal: Spielnummer auf freigeschaltete und mögliche Achievements. */
+    async raProgress(key, user) {
+      const out = new Map();
+      for (let o = 0; o < 5000; o += 500) {
+        const d = await getJson(`${RA}/API_GetUserCompletionProgress.php?${new URLSearchParams({ y: key, u: user, c: 500, o })}`, 'RetroAchievements');
+        for (const g of d.Results ?? []) out.set(String(g.GameID), { unlocked: Number(g.NumAwarded) || 0, total: Number(g.MaxPossible) || 0 });
+        if (!d.Results?.length || o + 500 >= (d.Total ?? 0)) break;
+      }
+      return out;
     },
 
     async raConsoles(key) {

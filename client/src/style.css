@@ -1,6 +1,6 @@
 :root {
   --bg: #d9dbdd; --card: #eceded; --line: #b7babf; --ink: #22202e; --soft: #55536a; --berry: #9b2257; --berry-ink: #fff; --indigo: #35357a;
-  --star: #c98500; --star-off: #b9bcc1; --warn-bg: #ffe2a6; --warn-ink: #5c3a00; --deal: #1d6b45; --deal-bg: #c9e6d3; --bad: #a3201c;
+  --gold: #d9980f; --star: #c98500; --star-off: #b9bcc1; --warn-bg: #ffe2a6; --warn-ink: #5c3a00; --deal: #1d6b45; --deal-bg: #c9e6d3; --bad: #a3201c;
   color-scheme: light; font-family: 'Archivo Variable', system-ui, sans-serif; font-size: 16px; line-height: 1.5; color: var(--ink); background: var(--bg);
 }
 @media (prefers-color-scheme: dark) { :root {
@@ -49,9 +49,16 @@ footer { max-width: 1180px; margin: auto; padding: 0 24px 32px; font-size: .9rem
 .views { display: flex; gap: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); flex: none; } .views button.icon { min-height: 42px; width: 42px; color: var(--soft); } .views button[aria-pressed=true] { background: var(--ink); color: var(--bg); }
 .move { min-height: 38px; padding: 4px 8px; font-size: .9rem; }
 .tile { position: relative; } .cover-menu { position: absolute; top: 6px; right: 6px; } .cover-menu > .icon { width: 40px; min-height: 40px; border-radius: 8px; background: #16151fd9; color: #fff; } .cover-menu > .icon:hover, .cover-menu > .icon[aria-expanded=true] { background: #16151f; }
-.fav[aria-pressed=true] { color: var(--berry); } .fav[aria-pressed=true] svg, .fav-mark svg, .favorites h2 svg { fill: currentColor; }
+.fav[aria-pressed=true] { color: var(--berry); } .fav[aria-pressed=true] svg, .fav-mark svg { fill: currentColor; }
 .fav-mark { color: var(--berry); flex: none; display: inline-flex; } .tile-cover .fav-mark { position: absolute; left: 6px; top: 6px; width: 40px; height: 40px; border-radius: 8px; background: var(--berry); color: var(--berry-ink); align-items: center; justify-content: center; }
-.favorites { background: var(--card); border-radius: 14px; padding: 20px 22px; } .favorites h2 { display: flex; align-items: center; gap: 9px; } .favorites h2 svg { color: var(--berry); } .favorites ul { display: grid; grid-auto-flow: column; grid-auto-columns: 190px; gap: 20px; overflow-x: auto; scrollbar-width: thin; padding: 3px 3px 8px; margin: -3px; }
+.shelf { background: var(--card); border-radius: 14px; padding: 20px 22px; } .shelf h2 { display: flex; align-items: center; gap: 9px; } .shelf .heart { color: var(--berry); fill: currentColor; } .shelf .count { font-size: 1rem; } .shelf ul { display: grid; grid-auto-flow: column; grid-auto-columns: 190px; gap: 20px; overflow-x: auto; scrollbar-width: thin; padding: 3px 3px 8px; margin: -3px; }
+.shelf.gold { box-shadow: inset 0 0 0 2px var(--gold); } .shelf.gold ul { grid-auto-columns: 150px; }
+.medal { flex: none; display: block; filter: drop-shadow(0 2px 3px #0006); } .tile-cover .medal { position: absolute; right: 8px; bottom: 8px; }
+.tile-cover.perfect { padding: 4px; border-radius: 9px; background: linear-gradient(135deg, #ffe89a, #d9980f 30%, #fff0b8 50%, #c98500 72%, #ffd65c); box-shadow: 0 2px 12px #d9980f66; } .tile-cover.perfect .cover { border-radius: 5px; }
+.games li.perfect { box-shadow: inset 0 0 0 2px var(--gold); }
+.perfect-note { display: flex; align-items: center; gap: 14px; background: var(--card); border-radius: 12px; padding: 14px 18px; box-shadow: inset 0 0 0 2px var(--gold); } .perfect-note strong { display: block; font-size: 1.1rem; }
+.profile { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; } .profile .grow { min-width: 200px; } .avatar { width: 84px; height: 84px; border-radius: 50%; background: var(--indigo); color: var(--bg); display: grid; place-items: center; font-size: 2.3rem; font-weight: 780; flex: none; } .bio { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 62ch; margin-top: 6px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin: 0; } .stats div { background: var(--card); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column-reverse; } .stats dt { color: var(--soft); font-size: .92rem; } .stats dd { margin: 0; font-size: 1.6rem; font-weight: 760; font-variant-numeric: tabular-nums; }
 .menu .fav { border-top: 1px solid var(--line); border-radius: 0 0 6px 6px; margin-top: 4px; }
 .menu { position: absolute; top: 44px; right: 0; z-index: 4; width: 172px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 5px; display: grid; box-shadow: 0 8px 24px #0005; scroll-margin: 80px 0 90px; } .menu button { justify-content: space-between; border: 0; background: none; padding: 8px 11px; min-height: 42px; } .menu button:hover { background: var(--bg); } .menu button[aria-pressed=true] { color: var(--berry); }
 .games li { padding: 9px 14px; content-visibility: auto; contain-intrinsic-size: auto 88px; } .games .move { width: 176px; flex: none; } .games .row-link:hover strong { text-decoration: underline; } .games strong { overflow-wrap: anywhere; }
@@ -100,9 +107,10 @@ dialog { border: 0; border-radius: 14px; padding: 0; background: var(--bg); colo
   nav { position: fixed; z-index: 10; inset: auto 0 0; background: var(--card); border-top: 1px solid var(--line); justify-content: space-around; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); gap: 0; } nav a { flex: 1; flex-direction: column; gap: 2px; font-size: .72rem; padding: 5px 0; justify-content: center; } nav .badge { position: absolute; top: 0; left: calc(50% + 6px); }
   .grid { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 22px 14px; }
   .game { grid-template-columns: minmax(0, 1fr); gap: 22px; } .game-side { grid-template-columns: 124px minmax(0, 1fr); align-items: end; } .toast { bottom: 92px; }
-  .favorites { padding: 16px; } .favorites ul { grid-auto-columns: 148px; gap: 14px; }
+  .shelf { padding: 16px; } .shelf ul { grid-auto-columns: 148px; gap: 14px; } .avatar { width: 64px; height: 64px; font-size: 1.8rem; } .stats { grid-template-columns: repeat(2, 1fr); }
   .ach-head { top: 0; } .ach-head .progress { flex-wrap: nowrap; } .ach-head .progress span { flex: none; } .ach-head progress { flex: 1; min-width: 0; }
   .achs li, .rows li { flex-wrap: wrap; } .ach-miss { width: 100%; display: flex; justify-content: space-between; } .rows .row-link { flex-basis: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 @media (min-width: 761px) { .views { order: 1; } }
+@media (max-width: 980px) { nav a.nav-account { display: none; } } @media (min-width: 981px) { .button.account-button { display: none; } }

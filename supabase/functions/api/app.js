@@ -88,7 +88,7 @@ export function createApp({ db, sources, config }) {
   // ---------- Konto ----------
   const publicUser = (u) => ({
     id: u.id, email: u.email, username: u.username, steamId: u.steam_id, hasSteamKey: !!u.steam_key,
-    raUser: u.ra_user, hasRaKey: !!u.ra_key, hasRecovery: !!u.recovery_hash,
+    bio: u.bio, raUser: u.ra_user, hasRaKey: !!u.ra_key, hasRecovery: !!u.recovery_hash,
     share: { backlog: !!u.share_backlog, done: !!u.share_done, wishlist: !!u.share_wishlist },
   });
   const newPassword = (v) => {
@@ -214,6 +214,9 @@ export function createApp({ db, sources, config }) {
     res.json({ ...publicUser(req.user), inviteCode: inviteCode || null, badges: await badges(req.user.id) });
   });
 
+  /** Ein anderes Steam- oder RetroAchievements-Konto hat auch einen anderen Fortschritt. */
+  const forgetProgress = (userId, source) => db.run(`UPDATE app.entries SET ach_unlocked = NULL, ach_total = NULL, ach_at = 0
+    WHERE user_id = ? AND game_id IN (SELECT id FROM app.games WHERE source = ?)`, userId, source);
   api.patch('/me', async (req, res) => {
     const u = req.user; const b = req.body ?? {};
     const set = {};
@@ -222,6 +225,7 @@ export function createApp({ db, sources, config }) {
       if (b[field] === null) set[col] = null;
       else if (b[field]) set[col] = vault.seal(str(b[field], 200, 'Der API-Schlüssel'));
     }
+    if ('bio' in b) set.bio = str(b.bio, 300, 'Der Text über dich');
     if ('raUser' in b) set.ra_user = str(b.raUser, 60, 'Der RetroAchievements-Name') || null;
     if ('steamId' in b) {
       const raw = str(b.steamId, 200, 'Die Steam-ID').replace(/\/+$/, '');
@@ -241,6 +245,8 @@ export function createApp({ db, sources, config }) {
     }
     if ('steam_id' in set && set.steam_id !== u.steam_id) set.steam_verified = false;
     for (const [col, v] of Object.entries(set)) await db.run(`UPDATE app.users SET ${col} = ? WHERE id = ?`, v, u.id);
+    if ('steam_id' in set && set.steam_id !== u.steam_id) await forgetProgress(u.id, 'steam');
+    if ('ra_user' in set && set.ra_user !== u.ra_user) await forgetProgress(u.id, 'ra');
     res.json(publicUser(await db.get('SELECT * FROM app.users WHERE id = ?', u.id)));
   });
 
@@ -248,6 +254,7 @@ export function createApp({ db, sources, config }) {
   api.post('/me/steam', async (req, res) => {
     const id = await steamIdFrom(req.body?.params);
     await db.run('UPDATE app.users SET steam_id = ?, steam_verified = true WHERE id = ?', id, req.user.id);
+    if (id !== req.user.steam_id) await forgetProgress(req.user.id, 'steam');
     res.json({ ok: true });
   });
 
@@ -282,7 +289,7 @@ export function createApp({ db, sources, config }) {
     storeUrl: g.source === 'steam' ? `https://store.steampowered.com/app/${g.ext_id}/` : null,
   });
   const entryJson = (e, own = true) => e && ({
-    id: e.id, status: e.status, rating: e.rating, favorite: e.favorite, tags: JSON.parse(e.tags), finishedAt: e.finished_at, createdAt: e.created_at,
+    id: e.id, status: e.status, rating: e.rating, favorite: e.favorite, achievements: e.ach_total ? { unlocked: e.ach_unlocked, total: e.ach_total } : null, tags: JSON.parse(e.tags), finishedAt: e.finished_at, createdAt: e.created_at,
     ...(own && { notes: e.notes, guides: JSON.parse(e.guides), trailerUrl: e.trailer_url, trailerId: youtubeId(e.trailer_url), description: e.description }),
   });
   const friendsOf = (id) => db.all(
@@ -528,6 +535,36 @@ export function createApp({ db, sources, config }) {
   });
 
   // ---------- Achievements ----------
+  const saveProgress = (userId, gameId, unlocked, total) => db.run('UPDATE app.entries SET ach_unlocked = ?, ach_total = ?, ach_at = ? WHERE user_id = ? AND game_id = ?', unlocked, total, Date.now(), userId, gameId);
+  /**
+   * Holt den Fortschritt für ein paar Spiele nach, die lange nicht geprüft wurden. Die App ruft das wiederholt auf, solange more gesetzt ist.
+   * RetroAchievements liefert alles auf einmal, Steam nur Spiel für Spiel.
+   */
+  api.post('/achievements/sync', async (req, res) => {
+    const u = req.user; const now = Date.now(); const done = [];
+    const due = (source, wait) => db.all(`SELECT e.game_id, g.ext_id, c.items FROM app.entries e JOIN app.games g ON g.id = e.game_id LEFT JOIN app.achievement_cache c ON c.game_id = g.id AND g.source = 'ra'
+      WHERE e.user_id = ? AND g.source = ? AND e.status <> 'wishlist' AND e.ach_at < (CASE WHEN e.ach_total > 0 AND e.ach_unlocked >= e.ach_total THEN ? ELSE ? END)::float8
+      ORDER BY e.ach_at, array_position(ARRAY['done','playing','dropped','backlog'], e.status), e.id DESC`, u.id, source, now - 30 * 24 * HOUR, now - wait);
+    const save = async (gameId, p) => { await saveProgress(u.id, gameId, p.unlocked, p.total); done.push({ gameId, achievements: p.total ? p : null }); };
+    const key = raKey(u);
+    const retro = key && u.ra_user ? await due('ra', 6 * HOUR) : [];
+    if (retro.length) {
+      try {
+        const all = await sources.raProgress(key, u.ra_user);
+        for (const g of retro) await save(g.game_id, all.get(g.ext_id) ?? { unlocked: 0, total: g.items ? JSON.parse(g.items).length : 0 });
+      } catch (e) { console.error('RetroAchievements, Übersicht:', e.status ?? '', e.message); }
+    }
+    const steam = u.steam_id ? await due('steam', 3 * 24 * HOUR) : []; const batch = steam.slice(0, 6); let broken = false;
+    await Promise.all(batch.map(async (g) => {
+      try {
+        const m = await sources.steamUnlockedPublic(g.ext_id, u.steam_id);
+        // Ohne Auskunft (privat oder keine Achievements) bleibt der letzte bekannte Stand stehen.
+        if (m) await save(g.game_id, { unlocked: m.size, total: m.total });
+        else await db.run('UPDATE app.entries SET ach_at = ? WHERE user_id = ? AND game_id = ?', now, u.id, g.game_id);
+      } catch (e) { broken = true; console.error('Steam, Übersicht:', e.message); }
+    }));
+    res.json({ updated: done, more: !broken && steam.length > batch.length });
+  });
   /** Mit ?von=ID kommt der Fortschritt eines Freundes, sofern er das Spiel in einer geteilten Liste führt. */
   api.get('/games/:id/achievements', async (req, res) => {
     const g = await gameFor(req.user, req.params.id); const u = req.user;
@@ -567,6 +604,8 @@ export function createApp({ db, sources, config }) {
     }
     if (!items) return res.json({ state: 'unavailable', message: problem, items: [] });
 
+    if (unlocked && items.length) await saveProgress(owner.id, g.id, items.filter((a) => unlocked.has(a.id)).length, items.length);
+
     const marks = await db.all('SELECT user_id, ach_id FROM app.missable WHERE game_id = ?', g.id);
     const mine = new Set(marks.filter((m) => m.user_id === u.id).map((m) => m.ach_id));
     const names = new Map(marks.length ? (await friendsOf(u.id)).map((f) => [f.id, f.username]) : []);
@@ -596,6 +635,10 @@ export function createApp({ db, sources, config }) {
     const f = await db.get('SELECT * FROM app.users WHERE id = ?', intId(id));
     return f && await areFriends(me.id, f.id) ? f : fail(404, 'Ihr seid nicht befreundet.');
   };
+  const profileOf = async (f) => ({
+    username: f.username, bio: f.bio, since: f.created_at, share: publicUser(f).share,
+    items: (await listEntries(f.id, false)).filter((x) => shares(f, x.entry.status)),
+  });
   api.get('/friends', async (req, res) => {
     const id = req.user.id;
     const friends = await friendsOf(id);
@@ -631,12 +674,10 @@ export function createApp({ db, sources, config }) {
     res.json({ ok: true });
   });
   api.get('/friends/:id/entries', async (req, res) => {
-    const f = await friendOr404(req.user, req.params.id);
-    res.json({
-      username: f.username, share: publicUser(f).share,
-      items: (await listEntries(f.id, false)).filter((x) => shares(f, x.entry.status)),
-    });
+    res.json(await profileOf(await friendOr404(req.user, req.params.id)));
   });
+  /** Das eigene Profil, genau so, wie Freunde es sehen. */
+  api.get('/profile', async (req, res) => res.json(await profileOf(req.user)));
 
   /** Was Freunde eingetragen haben. Es zählt, was sie jetzt teilen, nicht was sie beim Eintragen geteilt haben. */
   api.get('/feed', async (req, res) => {

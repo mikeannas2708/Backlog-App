@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ExternalLink, Heart, Send, TriangleAlert, X } from 'lucide-react';
-import { api, day, decimal, STATUS, useLoad, type Achievement, type Entry, type Game, type Guide, type Person, type Status } from '../api';
+import { api, day, decimal, perfect, STATUS, useLoad, type Achievement, type Entry, type Game, type Guide, type Person, type Status } from '../api';
 import { useApp } from '../main';
-import { Cover, Dialog, ErrorNote, Loading, PriceTag, StarInput, Stars, Tags } from '../ui';
+import { Cover, Dialog, ErrorNote, Loading, Medal, PriceTag, StarInput, Stars, Tags } from '../ui';
 
 type Detail = { game: Game; entry: Entry | null; guides: Guide[]; friends: (Person & { status: Status; rating: number | null })[] };
 
@@ -26,7 +26,7 @@ export function GamePage() {
   const text = entry?.description ?? game.description;
 
   return <article className="game">
-    <div className="game-side"><Cover game={game} eager />
+    <div className="game-side"><div className={`tile-cover ${perfect(entry) ? 'perfect' : ''}`}><Cover game={game} eager />{perfect(entry) && <Medal size={64} />}</div>
       {game.source === 'steam' && <div className="store"><PriceTag price={game.price} /><a href={game.storeUrl!} target="_blank" rel="noreferrer">Im Steam-Shop ansehen <ExternalLink size={14} /></a></div>}
     </div>
     <div className="game-main">
@@ -52,7 +52,7 @@ export function GamePage() {
 
     <section className="wide"><h2>Trailer</h2><Trailer game={game} entry={entry} edit={entry ? () => setDialog('edit') : undefined} /></section>
     <Guides guides={guides} entry={entry} patch={patch} />
-    {game.source !== 'manual' && <Achievements game={game} friends={friends.filter((f) => f.status !== 'wishlist')} />}
+    {game.source !== 'manual' && <Achievements game={game} onOwn={(achievements) => setData((d) => (d.entry ? { ...d, entry: { ...d.entry, achievements } } : d))} friends={friends.filter((f) => f.status !== 'wishlist')} />}
     {entry && <Notes key={entry.id} value={entry.notes} save={(notes) => patch({ notes })} />}
 
     {dialog === 'recommend' && <Recommend game={game} close={() => setDialog(null)} />}
@@ -105,7 +105,7 @@ function Guides({ guides, entry, patch }: { guides: Guide[]; entry: Entry | null
 
 type AchData = { state: 'ok' | 'none' | 'needs_ra_key' | 'unavailable'; progress?: 'ok' | 'not_connected' | 'private' | 'failed'; message?: string; items: Achievement[] };
 const isMiss = (a: Achievement) => a.missable.official || a.missable.mine || a.missable.friends.length > 0;
-function Achievements({ game, friends }: { game: Game; friends: Person[] }) {
+function Achievements({ game, friends, onOwn }: { game: Game; friends: Person[]; onOwn: (p: { unlocked: number; total: number }) => void }) {
   const [params, setParams] = useSearchParams();
   const friend = friends.find((f) => String(f.id) === params.get('von'));
   const show = (id?: number) => { grab(); setParams(id ? { von: String(id) } : {}, { replace: true }); };
@@ -114,6 +114,7 @@ function Achievements({ game, friends }: { game: Game; friends: Person[] }) {
   // Beim Wechseln bleibt die bisherige Liste stehen, bis die neue da ist. Sonst würde die Seite kurz und nach oben springen.
   const seen = useRef(new Map<number, { key: number; who?: Person; data: AchData }>()); const last = useRef(0);
   if (fresh) seen.current.set(key, { key, who: friend, data: fresh });
+  useEffect(() => { if (fresh?.progress === 'ok' && !key && fresh.items.length) onOwn({ unlocked: fresh.items.filter((a) => a.unlocked).length, total: fresh.items.length }); }, [fresh, key]);
   const view = seen.current.get(key) ?? (error ? undefined : seen.current.get(last.current));
   const waiting = !!view && view.key !== key;
   useEffect(() => { if (!waiting && view) last.current = view.key; });
@@ -149,7 +150,7 @@ function Achievements({ game, friends }: { game: Game; friends: Person[] }) {
     const shown = data.items.filter((a) => (filter === 'miss' ? isMiss(a) : filter === 'open' ? !a.unlocked : true))
       .sort((a, b) => Number(isMiss(b) && !b.unlocked) - Number(isMiss(a) && !a.unlocked));
     return <>
-      {data.progress === 'ok' ? null
+      {data.progress === 'ok' ? got === data.items.length && <p className="perfect-note"><Medal size={52} /><span><strong>Alle {got} Achievements freigeschaltet</strong>{who ? `${who.username} hat dieses Spiel komplett gemeistert.` : 'Du hast dieses Spiel komplett gemeistert.'}</span></p>
         : who ? <p className="muted">{data.progress === 'failed' ? <>Der Fortschritt von {who.username} ist gerade nicht abrufbar. <button className="link" onClick={reload}>Noch einmal versuchen</button></>
           : data.progress === 'private' ? `Steam zeigt für ${who.username} keinen Fortschritt. Entweder fehlt das Spiel in der Steam-Bibliothek, oder die Spieldetails sind privat.`
             : `${who.username} hat ${game.source === 'steam' ? 'Steam' : 'RetroAchievements'} noch nicht mit der App verbunden.`}</p>

@@ -1,10 +1,9 @@
 import { useState, type FormEvent } from 'react';
-import { Heart } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { api, STATUS, useLoad, type Game, type Item, type Me, type Person, type Status } from '../api';
+import { api, useLoad, type Game, type Me, type Person } from '../api';
 import { useApp } from '../main';
-import { Cover, Dialog, Empty, ErrorNote, GameTile, Loading, Stars } from '../ui';
-import { GameList } from './Library';
+import { Cover, Dialog, ErrorNote, Loading } from '../ui';
+import { Profile, type ProfileData } from './Profile';
 
 type Rec = { id: number; from: string; message: string; game: Game; owned: boolean };
 type Data = { friends: (Person & { done: number | null; backlog: number | null })[]; incoming: Person[]; outgoing: Person[] };
@@ -41,14 +40,9 @@ export function FriendsPage() {
 
 export function FriendPage() {
   const { id } = useParams(); const go = useNavigate(); const { refresh, say } = useApp(); const [ask, setAsk] = useState(false);
-  const { data, error, reload } = useLoad<{ username: string; share: Me['share']; items: Item[] }>(`/friends/${id}/entries`);
+  const { data, error, reload } = useLoad<ProfileData>(`/friends/${id}/entries`);
   if (!data) return error ? <ErrorNote text={error} retry={reload} /> : <Loading />;
-  const tabs: Status[] = [...(data.share.done ? ['done'] as const : []), ...(data.share.backlog ? ['playing', 'backlog'] as const : []), ...(data.share.wishlist ? ['wishlist'] as const : []), ...(data.share.done ? ['dropped'] as const : [])];
-  const favorites = data.items.filter((i) => i.entry.favorite && i.entry.status !== 'wishlist').sort((a, b) => (b.entry.rating ?? 0) - (a.entry.rating ?? 0) || a.game.title.localeCompare(b.game.title, 'de'));
   const end = async () => { try { await api('DELETE', `/friends/${id}`); refresh(); go('/freunde'); } catch (e) { setAsk(false); say((e as Error).message); } };
-  return <><div className="title-row"><h1>{data.username}</h1><button className="danger" onClick={() => setAsk(true)}>Freundschaft beenden</button></div>
-    {favorites.length > 0 && <section className="favorites"><h2><Heart size={20} />Lieblingsspiele</h2><ul>{favorites.map(({ game, entry }) => <GameTile key={game.id} game={game} from={id}>
-      <div className="tile-meta">{entry.rating ? <Stars value={entry.rating} /> : <span className="muted">{STATUS[entry.status]}</span>}</div></GameTile>)}</ul></section>}
-    {tabs.length ? <GameList items={data.items} tabs={tabs} base={false} from={id} /> : <Empty title="Hier wird gerade nichts geteilt" />}
+  return <><Profile data={data} from={id} actions={<button className="danger" onClick={() => setAsk(true)}>Freundschaft beenden</button>} />
     {ask && <Dialog title="Freundschaft beenden?" onClose={() => setAsk(false)}><p>Ihr seht danach die Listen des anderen nicht mehr.</p><div className="actions"><button className="danger solid" onClick={end}>Beenden</button><button onClick={() => setAsk(false)}>Abbrechen</button></div></Dialog>}</>;
 }

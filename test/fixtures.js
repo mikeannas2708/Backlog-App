@@ -64,6 +64,7 @@ export async function fakeFetch(url, init) {
   if (u.pathname.startsWith('/API/') && q.get('y') === 'falsch') return json({ message: 'Unauthenticated.' }, 401);
   if (u.pathname.startsWith('/API/') && q.get('u') === 'unbekannt') return json([], 404);
   if (u.pathname.endsWith('API_GetUserProfile.php')) return json({ User: q.get('u') });
+  if (u.pathname.endsWith('API_GetUserCompletionProgress.php')) return json({ Count: 1, Total: 1, Results: [{ GameID: 319, MaxPossible: 3, NumAwarded: 3, NumAwardedHardcore: 1 }] });
   if (u.pathname.endsWith('API_GetConsoleIDs.php')) return json([{ ID: 1, Name: 'Genesis/Mega Drive' }, { ID: 3, Name: 'SNES/Super Famicom' }]);
   if (u.pathname.endsWith('API_GetGameList.php')) return json([{ Title: 'Chrono Trigger', ID: 319, ConsoleID: 3, ConsoleName: 'SNES/Super Famicom', ImageIcon: '/Images/1.png', NumAchievements: 3 }]);
   if (/API_GetGame(Extended|InfoAndUserProgress)\.php$/.test(u.pathname)) {

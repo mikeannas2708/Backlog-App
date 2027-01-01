@@ -3,7 +3,7 @@ import './style.css';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HashRouter, Link, Navigate, NavLink, Outlet, Route, Routes, useLocation } from 'react-router-dom';
-import { Library, Plus, Settings, Tag, Users, X } from 'lucide-react';
+import { Library, Plus, Settings, Tag, User, Users, X } from 'lucide-react';
 import { api, ApiError, session, type Me } from './api';
 import { Auth } from './pages/Auth';
 import { ImportPage } from './pages/Import';
@@ -12,6 +12,7 @@ import { AddPage } from './pages/Add';
 import { GamePage } from './pages/Game';
 import { WishlistPage } from './pages/Wishlist';
 import { FriendPage, FriendsPage } from './pages/Friends';
+import { ProfilePage } from './pages/Profile';
 import { SettingsPage } from './pages/Settings';
 import { finishSteam } from './steam';
 import { NewsPage } from './pages/News';
@@ -42,7 +43,8 @@ function Shell({ news, closeNews, code, closeCode }: { news: boolean; closeNews:
         <NavLink to="/wishlist"><Tag size={20} /><span>Wishlist</span>{badge(me.badges.deals, 'Angebote')}</NavLink>
         <NavLink to="/hinzufuegen" className="nav-add"><Plus size={20} /><span>Hinzufügen</span></NavLink>
         <NavLink to="/freunde"><Users size={20} /><span>Freunde</span>{badge(social, 'Neuigkeiten')}</NavLink>
-        <NavLink to="/einstellungen"><Settings size={20} /><span>Konto</span></NavLink>
+        <NavLink to="/profil"><User size={20} /><span>Profil</span></NavLink>
+        <NavLink to="/einstellungen" className="nav-account"><Settings size={20} /><span>Konto</span></NavLink>
       </nav>
     </div></header>
     <main>{news && <p className="news closable"><span>Version {current} ist da.</span><Link to="/neuigkeiten">Was ist neu?</Link><button className="icon" aria-label="Hinweis auf neue Version schließen" title="Hinweis schließen" onClick={closeNews}><X size={18} /></button></p>}
@@ -87,6 +89,7 @@ function App() {
     <Route path="spiel/:id" element={<GamePage />} />
     <Route path="freunde" element={<FriendsPage />} />
     <Route path="freunde/:id" element={<FriendPage />} />
+    <Route path="profil" element={<ProfilePage />} />
     <Route path="einstellungen" element={<SettingsPage />} />
     <Route path="neuigkeiten" element={<NewsPage seen={seen} />} />
     <Route path="*" element={<Navigate to="/" replace />} />

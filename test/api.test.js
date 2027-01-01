@@ -286,6 +286,25 @@ test('Lieblingsspiele: Freunde sehen sie nur aus geteilten Listen', async () => 
   assert.deepEqual(await seen(), []);
 });
 
+test('Medaillen und Profil: Fortschritt kommt gesammelt, Freunde sehen dasselbe Profil', async () => {
+  await db.run('DELETE FROM app.attempts');
+  const [a, b] = [await user(), await user()]; await befriend(a, b);
+  await a('PATCH', '/me', { raKey: 'k', raUser: 'anna', steamId: '76561197960287931', bio: 'Hallo!' });
+  const ra = await add(a, { source: 'ra', extId: '319', status: 'done' });
+  await a('POST', '/steam/import', { appids: [620, 1145360, 367520], status: 'backlog' });
+  const first = (await a('POST', '/achievements/sync', {})).body;
+  assert.equal(first.more, false); assert.equal(first.updated.length, 4);
+  assert.deepEqual(first.updated.find((x) => x.gameId === ra).achievements, { unlocked: 3, total: 3 });
+  assert.deepEqual((await a('POST', '/achievements/sync', {})).body, { updated: [], more: false });
+  const own = (await a('GET', '/profile')).body; const seen = (await b('GET', `/friends/${a.id}/entries`)).body;
+  assert.deepEqual(seen, own); assert.equal(own.bio, 'Hallo!');
+  assert.deepEqual(own.items.map((i) => i.entry.achievements).sort((x, y) => y.total - x.total)[1], { unlocked: 1, total: 2 });
+  // Ein anderes Steam-Konto beginnt von vorn.
+  await a('PATCH', '/me', { steamId: '76561197960287939' });
+  assert.equal((await a('GET', '/profile')).body.items.filter((i) => i.entry.achievements).length, 1);
+  assert.equal((await a('PATCH', '/me', { bio: 'x'.repeat(301) })).status, 400);
+});
+
 test('CSV-Titel zuordnen: genau, ähnlich, unbekannt', async () => {
   const c = await user();
   await add(c, { source: 'steam', extId: '620', status: 'done' });

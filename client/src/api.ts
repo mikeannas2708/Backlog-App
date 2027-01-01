@@ -9,8 +9,9 @@ export type Game = {
   platform: string | null; developer: string | null; released: string | null; price: Price | null; storeUrl: string | null; editable?: boolean;
 };
 export type Guide = { title: string; url: string; site?: string; missable?: boolean };
+export type Progress = { unlocked: number; total: number };
 export type Entry = {
-  id: number; status: Status; rating: number | null; favorite: boolean; tags: string[]; finishedAt: number | null; createdAt: number;
+  id: number; status: Status; rating: number | null; favorite: boolean; achievements: Progress | null; tags: string[]; finishedAt: number | null; createdAt: number;
   notes: string; guides: Guide[]; trailerUrl: string | null; trailerId: string | null; description: string | null;
 };
 export type Item = { game: Game; entry: Entry };
@@ -20,7 +21,7 @@ export type Achievement = {
   unlocked: boolean | null; unlockedAt: number | null; missable: { official: boolean; mine: boolean; friends: string[] };
 };
 export type Me = {
-  id: number; email: string; username: string; steamId: string | null; hasSteamKey: boolean; raUser: string | null; hasRaKey: boolean; hasRecovery: boolean;
+  bio: string; id: number; email: string; username: string; steamId: string | null; hasSteamKey: boolean; raUser: string | null; hasRaKey: boolean; hasRecovery: boolean;
   inviteCode: string | null; share: { backlog: boolean; done: boolean; wishlist: boolean }; badges: { recommendations: number; requests: number; deals: number };
 };
 export type Person = { id: number; username: string };
@@ -66,6 +67,28 @@ export function useLoad<T>(path: string | null) {
   const current = state.path === path ? state : { path };
   const setData = useCallback((f: (d: T) => T) => setState((s) => (s.data ? { ...s, data: f(s.data) } : s)), []);
   return { data: (current as typeof state).data, error: (current as typeof state).error, reload, setData };
+}
+
+/** Alle Achievements eines Spiels freigeschaltet. */
+export const perfect = (e: Pick<Entry, 'achievements'> | null) => !!e?.achievements && e.achievements.unlocked >= e.achievements.total;
+
+let synced = '';
+/** Holt einmal pro Besuch den Achievement-Fortschritt nach, in kleinen Schritten, damit Steam nicht bremst. */
+export function useProgressSync(ready: boolean, apply: (byGame: Map<number, Progress | null>) => void) {
+  const latest = useRef(apply); latest.current = apply;
+  useEffect(() => {
+    if (!ready || synced === session.get()) return;
+    const mine = synced = session.get(); let stop = false;
+    (async () => {
+      for (let i = 0; i < 20 && !stop; i++) {
+        const { updated, more } = await api<{ updated: { gameId: number; achievements: Progress | null }[]; more: boolean }>('POST', '/achievements/sync', {});
+        if (!stop && updated.length) latest.current(new Map(updated.map((u) => [u.gameId, u.achievements])));
+        if (!more) return;
+        await new Promise((r) => { setTimeout(r, 1000); });
+      }
+    })().catch(() => { /* beim nächsten Besuch noch einmal */ });
+    return () => { stop = true; if (synced === mine) synced = ''; };
+  }, [ready]);
 }
 
 export const euro = (cents: number, currency = 'EUR') => new Intl.NumberFormat('de-DE', { style: 'currency', currency }).format(cents / 100);

@@ -85,6 +85,14 @@ export const ErrorNote = ({ text, retry }: { text?: string | null; retry?: () =>
 export const Loading = ({ what = 'Lädt' }: { what?: string }) => <p className="loading" role="status">{what} …</p>;
 export const Empty = ({ title, children }: { title: string; children?: ReactNode }) => <div className="empty"><h2>{title}</h2>{children}</div>;
 
-export function GameTile({ game, children, overlay, from }: { game: Game; from?: string; children?: ReactNode; overlay?: ReactNode }) {
-  return <li className="tile"><Link to={`/spiel/${game.id}${from ? `?von=${from}` : ''}`}><div className="tile-cover"><Cover game={game} />{overlay}</div><h3>{game.title}</h3></Link>{children}</li>;
+/** Goldmedaille für Spiele, in denen alle Achievements freigeschaltet sind. */
+export const Medal = ({ size = 44 }: { size?: number }) => <svg className="medal" width={size} height={size} viewBox="0 0 48 48" role="img" aria-label="Alle Achievements freigeschaltet">
+  <path d="M15 26 8 44l7-2 4 5 6-16z" fill="#b3234f" /><path d="m33 26 7 18-7-2-4 5-6-16z" fill="#8c1a3d" />
+  <path d="M24 1.500l4.200 3 5.100-.600 2 4.700 4.700 2-.600 5.100 3 4.200-3 4.200.600 5.100-4.700 2-2 4.700-5.100-.600-4.200 3-4.200-3-5.100.600-2-4.700-4.700-2 .600-5.100-3-4.200 3-4.200-.600-5.100 4.700-2 2-4.700 5.100.600z" fill="#d9980f" />
+  <circle cx="24" cy="19.900" r="13" fill="#ffd65c" /><circle cx="24" cy="19.900" r="10.600" fill="#f0b429" /><path d="M14.200 23.900A10.600 10.600 0 0 1 31.500 12.400z" fill="#ffe08a" opacity=".75" />
+  <path d="m24 12.600 2.250 4.700 5.150.680-3.780 3.560.940 5.120L24 24.150l-4.560 2.510.940-5.120-3.780-3.560 5.150-.680z" fill="#7a4a00" />
+</svg>;
+
+export function GameTile({ game, children, overlay, from, perfect }: { perfect?: boolean; game: Game; from?: string; children?: ReactNode; overlay?: ReactNode }) {
+  return <li className="tile"><Link to={`/spiel/${game.id}${from ? `?von=${from}` : ''}`}><div className={`tile-cover ${perfect ? 'perfect' : ''}`}><Cover game={game} />{overlay}{perfect && <Medal />}</div><h3>{game.title}</h3></Link>{children}</li>;
 }
