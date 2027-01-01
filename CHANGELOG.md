@@ -2,6 +2,10 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.33.1 (2027-01-01)
+
+- Im Design Neon steht der Hintergrund jetzt still, und die Rahmen leuchten etwas schwächer.
+
 ## 1.33.0 (2027-01-01)
 
 - Das Design Neon ist überarbeitet: Alle Rahmen leuchten jetzt wie Neonröhren, abwechselnd in Pink und Cyan, und Überschriften strahlen mit.
