@@ -6,7 +6,7 @@ import planet from './art/planet.webp';
 
 export const DESIGNS = [
   ['auto', 'Automatisch', 'Hell oder dunkel, wie dein Gerät'], ['hell', 'Hell', 'Das gewohnte Aussehen'], ['dunkel', 'Dunkel', 'Ruhig für den Abend'],
-  ['ozean', 'Ozean', 'Helles Blaugrün'], ['wald', 'Wald', 'Dunkles Grün'], ['abendrot', 'Abendrot', 'Dunkel und warm'], ['handheld', 'Handheld', 'Grün wie ein alter Bildschirm'], ['neon', 'Neon', 'Pink und Cyan bei Nacht'],
+  ['ozean', 'Ozean', 'Helles Blaugrün'], ['wald', 'Wald', 'Dunkles Grün'], ['abendrot', 'Abendrot', 'Dunkel und warm'], ['handheld', 'Handheld', 'Grün wie ein alter Bildschirm'], ['neon', 'Neon', 'Leuchtröhren in Pink und Cyan'],
   ['galaxy', 'Galaxy', 'Leuchtender Nebel und Ringplanet'], ['anime', 'Animegirl', 'Gamerin am Kirschblütensee'], ['animenacht', 'Animegirl bei Nacht', 'Der See im Mondlicht'],
   ['pixelwiese', 'Pixel-Abenteuer', 'Burg, Wiese und ein Ritter'], ['pixelnacht', 'Pixel-Lagerfeuer', 'Zelten unter Sternen'], ['pixelverlies', 'Pixel-Verlies', 'Fackeln, Truhe und ein Tor'],
 ] as const;
@@ -34,7 +34,7 @@ const petals = Array.from({ length: 20 }, (_, i) => ({ left: `${(i * 37 + 5) % 1
 export function Scene({ guest }: { guest: boolean }) {
   const design = useDesign();
   if (design === 'galaxy') return <div className="scene" aria-hidden="true"><i className="stars" /><i className="stars late" /><i className="comet" /><Planet className="planet" /></div>;
-  if (design === 'neon') return <div className="scene" aria-hidden="true"><i className="neon-floor" /></div>;
+  if (design === 'neon') return <div className="scene" aria-hidden="true"><i className="neon-sky" /><i className="neon-sun" /><i className="neon-floor" /><i className="neon-horizon" /></div>;
   if (isAnime(design)) return <div className={`scene ${guest ? 'guest' : ''}`} aria-hidden="true">
     {petals.map((p, i) => <svg key={i} className="petal" style={p} viewBox="0 0 20 20"><path d="M10 1C15 4 18 9 15 15C13 18 11 18 10 16C9 18 7 18 5 15C2 9 5 4 10 1Z" /></svg>)}<Girl className="girl" /></div>;
   if (design.startsWith('pixel')) return <div className="scene" aria-hidden="true"><Pixels design={design} /></div>;
