@@ -286,6 +286,11 @@ export function makeSources({ igdb, ggdeals, fetch = globalThis.fetch, cc = 'de'
         id: String(i.appid), name: short(i.name), at: i.release?.steam_release_date ? i.release.steam_release_date * 1000 : null, url: `${STORE}/app/${i.appid}`,
       })).sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity) || a.name.localeCompare(b.name));
     },
+    /** Nummern desselben Spiels bei Steam. Dort heißen die Achievements fast immer wie die Trophäen auf der Konsole. */
+    async igdbSteamApps(extId) {
+      const [g] = await askIgdb(`fields name,external_games.uid,external_games.external_game_source; where id = ${Number(extId.split('-')[0])};`);
+      return [...new Set((g?.external_games ?? []).filter((x) => x.external_game_source === 1 && /^\d{1,10}$/.test(x.uid)).map((x) => String(x.uid)))].slice(0, 4);
+    },
     async igdbDlcs(extId) {
       const [id, platform] = extId.split('-').map(Number); const part = (k) => `${k}.name,${k}.first_release_date,${k}.platforms`;
       const [g] = await askIgdb(`fields ${part('dlcs')},${part('expansions')}; where id = ${id};`);

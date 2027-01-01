@@ -53,12 +53,12 @@ export function GamePage() {
     </div>
 
     <nav className="jump wide" aria-label="Abschnitte">{([['trailer', 'Trailer', Film], ['guides', 'Guides', BookOpen], ['dlcs', 'DLCs', Puzzle], ['achievements', 'Achievements', Trophy], ['notizen', 'Notizen', NotebookPen]] as const)
-      .filter(([k]) => (k === 'dlcs' ? hasDlcs : k === 'achievements' ? ['steam', 'ra'].includes(game.source) : k === 'notizen' ? !!entry : true))
-      .map(([k, l, Icon]) => <button key={k} onClick={() => document.getElementById(k)?.scrollIntoView()}><Icon size={17} aria-hidden="true" />{l}</button>)}</nav>
+      .filter(([k]) => (k === 'dlcs' ? hasDlcs : k === 'achievements' ? tracked(game) : k === 'notizen' ? !!entry : true))
+      .map(([k, l, Icon]) => <button key={k} onClick={() => document.getElementById(k)?.scrollIntoView()}><Icon size={17} aria-hidden="true" />{k === 'achievements' ? noun(game) : l}</button>)}</nav>
     <Section id="trailer" title="Trailer" icon={Film} className="wide"><Trailer game={game} entry={entry} edit={entry ? () => setDialog('edit') : undefined} /></Section>
     <Guides guides={guides} entry={entry} patch={patch} />
     <Dlcs game={game} entry={entry} earned={earned} found={setHasDlcs} />
-    {['steam', 'ra'].includes(game.source) && <Achievements game={game} onOwn={(achievements, dlcs) => { setEarned(dlcs); setData((d) => (d.entry ? { ...d, entry: { ...d.entry, achievements } } : d)); }} friends={friends.filter((f) => f.status !== 'wishlist')} />}
+    {tracked(game) && <Achievements key={game.id} game={game} canTick={!!entry && game.byHand} onOwn={(achievements, dlcs) => { setEarned(dlcs); setData((d) => (d.entry ? { ...d, entry: { ...d.entry, achievements } } : d)); }} friends={friends.filter((f) => f.status !== 'wishlist')} />}
     {entry && <Notes key={entry.id} value={entry.notes} save={(notes) => patch({ notes })} />}
 
     {dialog === 'recommend' && <Recommend game={game} close={() => setDialog(null)} />}
@@ -191,9 +191,11 @@ function SteamApps({ close, done }: { close: () => void; done: () => void }) {
     <ErrorNote text={problem} /><button className="primary" disabled={busy}>Übernehmen</button></form></Dialog>;
 }
 
-type AchData = { scan?: boolean; assign?: boolean; state: 'ok' | 'none' | 'needs_ra_key' | 'unavailable'; progress?: 'ok' | 'not_connected' | 'private' | 'failed'; message?: string; items: Achievement[] };
+const tracked = (g: Game) => g.byHand || g.source === 'steam' || g.source === 'ra';
+const noun = (g: Game) => (/PlayStation|\bPS/i.test(g.platform ?? '') && g.byHand ? 'Trophäen' : 'Achievements');
+type AchData = { origin?: 'own' | 'steam' | 'friend'; by?: string; scan?: boolean; assign?: boolean; state: 'ok' | 'none' | 'needs_ra_key' | 'unavailable'; progress?: 'ok' | 'not_connected' | 'private' | 'failed'; message?: string; items: Achievement[] };
 const isMiss = (a: Achievement) => a.missable.official || a.missable.mine || a.missable.friends.length > 0 || !!a.missable.guide;
-function Achievements({ game, friends, onOwn }: { game: Game; friends: Person[]; onOwn: (p: { unlocked: number; total: number }, dlcs: string[]) => void }) {
+function Achievements({ game, friends, canTick, onOwn }: { game: Game; canTick: boolean; friends: Person[]; onOwn: (p: { unlocked: number; total: number }, dlcs: string[]) => void }) {
   const [params, setParams] = useSearchParams();
   const friend = friends.find((f) => String(f.id) === params.get('von'));
   const show = (id?: number) => { grab(); setParams(id ? { von: String(id) } : {}, { replace: true }); };
@@ -246,24 +248,32 @@ function Achievements({ game, friends, onOwn }: { game: Game; friends: Person[];
     apply({ mine: on, guide: null });
     try { await api('PUT', `/games/${game.id}/missable`, { achievementId: a.id, on }); } catch (e) { apply(a.missable); say((e as Error).message); }
   };
+  const [editing, setEditing] = useState(false); const [sure, setSure] = useState(false); const name = noun(game);
+  const tick = async (ids: string[], on: boolean) => {
+    const apply = (to: boolean) => setData((d) => ({ ...d, items: d.items.map((x) => (ids.includes(x.id) ? { ...x, unlocked: to } : x)) }));
+    apply(on); setSure(false); try { await api('PUT', `/games/${game.id}/ticks`, { achievementIds: ids, on }); } catch (e) { apply(!on); say((e as Error).message); }
+  };
   const body = () => {
     if (!view) return error ? <ErrorNote text={error} retry={reload} /> : <Loading what="Achievements werden geladen" />;
     const { data, who } = view;
     if (data.state === 'needs_ra_key') return <p>Hinterlege deinen <Link to="/einstellungen">RetroAchievements-Schlüssel</Link>, um die Achievements zu sehen.</p>;
-    if (data.state === 'unavailable') return <ErrorNote text={data.message ?? 'Achievements sind gerade nicht abrufbar.'} retry={reload} />;
+    const write = canTick && !who && <button onClick={() => setEditing(true)}>Liste einfügen</button>;
+    if (data.state === 'unavailable') return <><ErrorNote text={data.message ?? 'Achievements sind gerade nicht abrufbar.'} retry={reload} />{write}</>;
+    if (data.state === 'none' && game.byHand) return <><p className="muted">{who ? `${who.username} hat für dieses Spiel noch keine Liste.` : `Für dieses Spiel wurde keine Liste gefunden. ${canTick ? `Kopiere die ${name} aus einem Guide, dann kannst du sie hier abhaken.` : 'Nimm das Spiel in deine Sammlung auf, um selbst eine einzufügen.'}`}</p>{write}</>;
     if (data.state === 'none') return <p className="muted">Dieses Spiel hat keine Achievements.</p>;
     const filter = picked === 'open' && data.progress !== 'ok' ? 'all' : picked;
     const got = data.items.filter((a) => a.unlocked).length; const miss = data.items.filter(isMiss);
     const sets = [...new Map(data.items.map((a) => [a.set?.name ?? '', a.set])).entries()].sort(([a], [b]) => Number(!!a) - Number(!!b)).map(([name]) => name);
     const picking = !who && !waiting ? chosen : null;
     const shown = data.items.filter((a) => (filter === 'miss' ? isMiss(a) : filter === 'open' ? !a.unlocked : true))
-      .sort((a, b) => Number(isMiss(b) && !b.unlocked) - Number(isMiss(a) && !a.unlocked));
+      // Beim Abhaken von Hand soll die Zeile nicht wegspringen.
+      .sort((a, b) => Number(isMiss(b) && (game.byHand || !b.unlocked)) - Number(isMiss(a) && (game.byHand || !a.unlocked)));
     // Erst nach Hauptspiel und DLC, innerhalb davon bleibt die Reihenfolge.
     if (sets.length > 1) shown.sort((a, b) => sets.indexOf(a.set?.name ?? '') - sets.indexOf(b.set?.name ?? ''));
     const head = (name: string) => { const all = data.items.filter((a) => (a.set?.name ?? '') === name); const n = all.filter((a) => a.unlocked).length; const dlc = all[0].set?.dlc;
       return <li className="ach-set" data-id={`set-${name}`}><h3>{name || 'Hauptspiel'}</h3>{dlc && <span className="tag">DLC</span>}<span className="muted">{data.progress === 'ok' ? `${n} von ${all.length}` : all.length}</span>{data.progress === 'ok' && n === all.length && <Medal size={26} />}</li>; };
     return <>
-      {data.progress === 'ok' ? got === data.items.length && <p className="perfect-note"><Medal size={52} /><span><strong>Alle {got} Achievements freigeschaltet</strong>{who ? `${who.username} hat dieses Spiel komplett gemeistert.` : 'Du hast dieses Spiel komplett gemeistert.'}</span></p>
+      {data.progress === 'ok' ? got === data.items.length && <p className="perfect-note"><Medal size={52} /><span><strong>Alle {got} {name} freigeschaltet</strong>{who ? `${who.username} hat dieses Spiel komplett gemeistert.` : 'Du hast dieses Spiel komplett gemeistert.'}</span></p>
         : who ? <p className="muted">{data.progress === 'failed' ? <>Der Fortschritt von {who.username} ist gerade nicht abrufbar. <button className="link" onClick={reload}>Noch einmal versuchen</button></>
           : data.progress === 'private' ? `Steam zeigt für ${who.username} keinen Fortschritt. Entweder fehlt das Spiel in der Steam-Bibliothek, oder die Spieldetails sind privat.`
             : `${who.username} hat ${game.source === 'steam' ? 'Steam' : 'RetroAchievements'} noch nicht mit der App verbunden.`}</p>
@@ -271,21 +281,25 @@ function Achievements({ game, friends, onOwn }: { game: Game; friends: Person[];
           : data.progress === 'private' ? <>Steam zeigt für dieses Spiel keinen Fortschritt. Entweder ist es nicht in deiner Steam-Bibliothek, oder deine Spieldetails sind privat. Das änderst du in deinen <a href="https://steamcommunity.com/my/edit/settings" target="_blank" rel="noreferrer">Steam-Datenschutzeinstellungen</a>.</>
           : game.source === 'steam' ? <><Link to="/einstellungen">Verbinde dein Steam-Konto</Link>, um deinen Fortschritt zu sehen.</>
             : <>Trage deinen Nutzernamen im <Link to="/einstellungen">Konto</Link> ein, um deinen Fortschritt zu sehen.</>}</p>}
+      {game.byHand && !who && <p className="muted">{data.origin === 'steam' ? `Die Liste stammt von der Steam-Fassung und kann auf deiner Plattform leicht abweichen${name === 'Trophäen' ? ', zum Beispiel fehlt oft die Platin-Trophäe' : ''}.` : data.origin === 'friend' ? `Diese Liste hat ${data.by} eingetragen.` : 'Das ist deine eigene Liste.'} {canTick && 'Hake ab, was du schon hast.'}</p>}
       {scanning ? <p className="hint" role="status"><TriangleAlert size={16} />Guides werden nach verpassbaren Achievements durchsucht …</p>
         : miss.some((a) => a.missable.guide) ? <p className="hint"><TriangleAlert size={16} />Die Angaben „Laut Guide verpassbar“ stammen aus den verlinkten Guides. Sie können unvollständig oder falsch sein, du kannst sie jederzeit ändern.</p>
         : game.source === 'steam' && miss.length === 0 && <p className="hint"><TriangleAlert size={16} />In den Guides wurde nichts gefunden, und Steam verrät nicht, welche Achievements verpassbar sind. Markiere sie hier selbst, deine Freunde sehen die Markierung auch.</p>}
       <div className="tabs small"><button aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>Alle<span className="count">{data.items.length}</span></button>
         {data.progress === 'ok' && <button aria-pressed={filter === 'open'} onClick={() => setFilter('open')}>Offen<span className="count">{data.items.length - got}</span></button>}
         <button aria-pressed={filter === 'miss'} onClick={() => setFilter('miss')}>Verpassbar<span className="count">{miss.length}</span></button>
-        {data.assign && !who && <button aria-pressed={!!chosen} onClick={() => { setChosen(chosen ? null : new Set()); lastPick.current = -1; }}>DLC zuordnen</button>}</div>
+        {data.assign && !who && <button aria-pressed={!!chosen} onClick={() => { setChosen(chosen ? null : new Set()); lastPick.current = -1; }}>DLC zuordnen</button>}
+        {canTick && !who && <button onClick={() => setEditing(true)}>Liste bearbeiten</button>}
+        {canTick && !who && got < data.items.length && <button onClick={() => (sure ? tick(data.items.filter((a) => !a.unlocked).map((a) => a.id), true) : setSure(true))}>{sure ? `Wirklich alle ${data.items.length - got} offenen abhaken?` : 'Alle abhaken'}</button>}</div>
       {picking && <p className="hint">Steam trennt bei diesem Spiel nicht nach DLC. Wähle Achievements aus und ordne sie unten zu. Mit gedrückter Umschalttaste markierst du einen ganzen Bereich. Deine Freunde sehen die Zuordnung auch.</p>}
       <ul className="achs" ref={list}>{shown.map((a, i) => {
         const secret = a.hidden && (!a.unlocked || !!who) && !reveal.has(a.id); const m = a.missable;
         return <Fragment key={a.id}>{sets.length > 1 && (i === 0 || shown[i - 1].set?.name !== a.set?.name) && head(a.set?.name ?? '')}<li data-id={a.id} className={`${isMiss(a) ? 'miss' : ''} ${a.unlocked === false ? 'locked' : ''}`}>
           {picking && <input type="checkbox" aria-label={`${a.title} auswählen`} checked={picking.has(a.id)} onChange={() => { /* onClick kennt die Umschalttaste */ }} onClick={(e) => choose(shown, i, e.shiftKey)} />}
+          {canTick && !who && <input type="checkbox" aria-label={`${a.title} freigeschaltet`} checked={!!a.unlocked} onChange={(e) => tick([a.id], e.target.checked)} />}
           {a.icon ? <img src={a.icon} alt="" width="48" height="48" loading="lazy" /> : <span className="ach-blank" />}
           <div className="grow"><strong>{a.title}</strong>
-            {secret ? <button className="link" onClick={() => setReveal(new Set(reveal).add(a.id))}>Versteckt, Beschreibung anzeigen</button> : <span className="ach-desc">{a.desc || 'Steam gibt zu diesem versteckten Achievement keine Beschreibung heraus.'}</span>}
+            {secret ? <button className="link" onClick={() => setReveal(new Set(reveal).add(a.id))}>Versteckt, Beschreibung anzeigen</button> : <span className="ach-desc">{a.desc || (a.hidden ? 'Steam gibt zu diesem versteckten Achievement keine Beschreibung heraus.' : '')}</span>}
             <span className="muted ach-meta">{a.unlocked && <b>{a.unlockedAt ? `Freigeschaltet am ${day(a.unlockedAt)}` : 'Freigeschaltet'}</b>}{a.points != null && <span>{a.points} Punkte</span>}{a.percent != null && <span>{decimal(a.percent)} % der Spieler</span>}</span>
           </div>
           <div className="ach-miss">{isMiss(a) && <span className="miss-label" title={m.official ? 'Laut RetroAchievements' : m.friends.length ? `Markiert von ${m.friends.join(', ')}` : 'Von dir markiert'}><TriangleAlert size={14} />{m.guide && !m.official && !m.mine && !m.friends.length ? <a href={m.guide.url} target="_blank" rel="noreferrer" title={m.guide.title}>Laut Guide verpassbar</a> : 'Verpassbar'}</span>}
@@ -299,10 +313,37 @@ function Achievements({ game, friends, onOwn }: { game: Game; friends: Person[];
   const current = waiting ? undefined : view?.data; const total = current?.items.length ?? 0;
   const got = current?.items.filter((a) => a.unlocked).length ?? 0;
   const bar = waiting || current?.state === 'ok';
-  return <Section id="achievements" title={game.source === 'ra' ? 'RetroAchievements' : 'Steam-Achievements'} icon={Trophy} className="wide ach-section">
+  return <Section id="achievements" title={game.byHand ? name : game.source === 'ra' ? 'RetroAchievements' : 'Steam-Achievements'} icon={Trophy} className="wide ach-section">
     {(friends.length > 0 || bar) && <div className="ach-head" ref={head}>{friends.length > 0 && <div className="tabs" role="group" aria-label="Wessen Fortschritt"><button aria-pressed={!friend} onClick={() => show()}>Dein Fortschritt</button>{friends.map((f) => <button key={f.id} aria-pressed={f === friend} onClick={() => show(f.id)}>{f.username}</button>)}</div>}
       {bar && <div className="progress" aria-live="polite"><progress max={total || 1} value={got} aria-label="Fortschritt" /><span>{waiting ? 'Wird geladen' : current?.progress === 'ok' ? `${got} von ${total} freigeschaltet` : 'Kein Fortschritt verfügbar'}</span></div>}</div>}
-    <div className="ach-body" inert={waiting}>{body()}</div></Section>;
+    <div className="ach-body" inert={waiting}>{body()}</div>
+    {editing && <OwnList game={game} data={view?.data} close={() => setEditing(false)} saved={async () => { setEditing(false); say('Liste gespeichert'); await reload(); }} />}</Section>;
+}
+
+/** Liest eine Zeile je Trophäe, auch aus kopierten Tabellen. Spalten nur mit Stufe oder Zahlen zählen nicht. */
+function readList(text: string, pairs: boolean): { title: string; desc: string }[] {
+  const extra = /^(gold|silber|silver|bronze|[\d.,%\s]+)$/i;
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !extra.test(l) && !/^(name|titel|title|trophy|trophäe)\s*[\t|]/i.test(l));
+  if (pairs) return lines.flatMap((l, i) => (i % 2 ? [] : [{ title: l, desc: lines[i + 1] ?? '' }]));
+  return lines.map((l) => {
+    let cells = l.split(/\t|\s*\|\s*/).map((c) => c.trim()).filter((c) => c && !extra.test(c));
+    // Bei drei Spalten kann „Platin“ auch nur die Stufe sein, bei zweien ist es der Name.
+    if (cells.length > 2) cells = cells.filter((c) => !/^platin(um)?$/i.test(c));
+    if (cells.length > 1) return { title: cells[0], desc: cells.slice(1).join(' ') };
+    const m = (cells[0] ?? l).match(/^(.+?)(?:\s+[–—-]\s+|:\s+)(.+)$/); return m ? { title: m[1], desc: m[2] } : { title: cells[0] ?? l, desc: '' };
+  });
+}
+function OwnList({ game, data, close, saved }: { game: Game; data?: AchData; close: () => void; saved: () => void }) {
+  const [text, setText] = useState(() => (data?.items ?? []).map((a) => `${a.title} | ${a.desc}`).join('\n')); const [pairs, setPairs] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null); const [busy, setBusy] = useState(false); const items = readList(text, pairs); const name = noun(game);
+  const send = async (list: typeof items) => { setBusy(true); setProblem(null); try { await api('PUT', `/games/${game.id}/own-list`, { items: list }); saved(); } catch (e) { setProblem((e as Error).message); setBusy(false); } };
+  return <Dialog title={`${name}-Liste`} onClose={close}><form className="stack" onSubmit={(e) => { e.preventDefault(); send(items); }}>
+    <p className="muted">Eine Zeile je Eintrag: Name, senkrechter Strich, Beschreibung. Eine kopierte Tabelle aus einem Guide funktioniert auch. Deine Haken bleiben bei gleichem Namen erhalten.</p>
+    <label>Liste<textarea rows={10} required value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} placeholder="Platin | Alle anderen Trophäen erhalten" /></label>
+    <div className="checks"><label><input type="checkbox" checked={pairs} onChange={(e) => setPairs(e.target.checked)} />Name und Beschreibung stehen in getrennten Zeilen</label></div>
+    {items.length > 0 && <p role="status"><strong>{items.length} erkannt.</strong> <span className="muted">Die erste: {items[0].title}{items[0].desc && `, „${items[0].desc}“`}</span></p>}
+    <ErrorNote text={problem} /><button className="primary" disabled={busy || !items.length}>Liste speichern</button>
+    {data?.origin === 'own' && <button type="button" disabled={busy} onClick={() => send([])}>Eigene Liste verwerfen</button>}</form></Dialog>;
 }
 
 function Notes({ value, save }: { value: string; save: (v: string) => Promise<boolean> }) {

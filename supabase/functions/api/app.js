@@ -51,6 +51,9 @@ const tagList = (v) => {
   return [...seen.values()];
 };
 
+/** Spiele ohne Anbindung, auf deren Plattform es Trophäen oder Achievements gibt. Dort hakt man von Hand ab. */
+const byHand = (g) => ['igdb', 'manual'].includes(g.source) && (!g.platform || /PlayStation ?([345]|Vita)|\bPS ?([345]|Vita)|Xbox .|\bPC\b(?! Engine)/i.test(g.platform));
+
 export function createApp({ db, sources, config }) {
   const app = express();
   const sessions = makeSessions(db);
@@ -299,7 +302,7 @@ export function createApp({ db, sources, config }) {
     description: g.description, descriptionSource: g.description_source, genres: JSON.parse(g.genres),
     trailer: g.trailer ? JSON.parse(g.trailer) : null, platform: g.platform, platforms: g.platforms ? platformList(JSON.parse(g.platforms)) : [], developer: g.developer, released: g.released,
     price: g.price ? JSON.parse(g.price) : null, offers: g.offers ? JSON.parse(g.offers) : [],
-    storeUrl: g.source === 'steam' ? `https://store.steampowered.com/app/${g.ext_id}/` : null,
+    byHand: byHand(g), storeUrl: g.source === 'steam' ? `https://store.steampowered.com/app/${g.ext_id}/` : null,
   });
   const entryJson = (e, own = true) => e && ({
     id: e.id, status: e.status, rating: e.rating, favorite: e.favorite, achievements: e.ach_total ? { unlocked: e.ach_unlocked, total: e.ach_total } : null, tags: JSON.parse(e.tags), finishedAt: e.finished_at, createdAt: e.created_at,
@@ -335,6 +338,24 @@ export function createApp({ db, sources, config }) {
     await db.run(`INSERT INTO app.games (source, ext_id, owner_id, meta_at, price_at, ${META.join(',')}) VALUES (?,?,?,?,?,${META.map(() => '?').join(',')})
             ON CONFLICT (source, ext_id) DO NOTHING`, source, extId, ownerId, Date.now(), Date.now(), ...metaValues(m));
     return await db.get('SELECT * FROM app.games WHERE source = ? AND ext_id = ?', source, extId);
+  };
+  /** Die Achievements eines Spiels, das sich nicht verbinden lässt: die eigene Liste, sonst die von Steam, sonst die eines Freundes. */
+  const handList = async (g, user) => {
+    const own = async (id) => JSON.parse((await db.get('SELECT items FROM app.own_lists WHERE user_id = ? AND game_id = ?', id, g.id))?.items ?? 'null');
+    const mine = await own(user.id); if (mine) return { items: mine, origin: 'own' };
+    const row = await db.get('SELECT * FROM app.achievement_cache WHERE game_id = ?', g.id); let items = JSON.parse(row?.items ?? '[]'); let problem = null;
+    if (g.source === 'igdb' && sources.hasIgdb && !(row?.fetched_at > Date.now() - 7 * 24 * HOUR)) {
+      try {
+        // Ein Spiel kann mehrere Einträge haben, etwa für Demos. Es zählt der mit den meisten Achievements.
+        const lists = await cached(`hand:${g.id}`, 5 * 60e3, async () => Promise.all((await sources.igdbSteamApps(g.ext_id)).map(async (app) => ({ app, items: await sources.steamAchievements(app, null) }))));
+        const best = lists.sort((a, b) => b.items.length - a.items.length)[0]; items = best?.items ?? [];
+        g.steam_app = items.length ? best.app : null;
+        await db.run('UPDATE app.games SET steam_app = ? WHERE id = ?', g.steam_app, g.id); await storeAchievements(g.id, items);
+      } catch (e) { problem = e.message; console.error('Trophäen:', e.message); }
+    }
+    if (items.length) return { items, origin: 'steam' };
+    for (const f of await friendsWith(user.id, g.id)) { const theirs = await own(f.id); if (theirs) return { items: theirs, origin: 'friend', by: f.username }; }
+    return { items: [], origin: null, problem };
   };
   const storeAchievements = (gameId, items) => db.run(
     'INSERT INTO app.achievement_cache VALUES (?,?,?) ON CONFLICT (game_id) DO UPDATE SET items = excluded.items, fetched_at = excluded.fetched_at',
@@ -637,6 +658,11 @@ export function createApp({ db, sources, config }) {
       if (await entryOf(req.user.id, to.id)) fail(409, `Die Fassung für ${to.platform} steht schon in deiner Sammlung.`);
       await db.run(`UPDATE app.entries SET game_id = ?, ach_unlocked = NULL, ach_total = NULL, ach_at = 0, dlcs = '{}' WHERE id = ?`, to.id, e.id);
       await db.run('UPDATE app.activity SET game_id = ? WHERE user_id = ? AND game_id = ?', to.id, req.user.id, g.id);
+      // Zwischen zwei Konsolen bleiben Haken und eigene Liste erhalten.
+      if (byHand(g) && byHand(to)) {
+        await db.run('INSERT INTO app.own_lists SELECT user_id, ?::int, items FROM app.own_lists WHERE user_id = ? AND game_id = ? ON CONFLICT DO NOTHING', to.id, req.user.id, g.id);
+        await db.run('INSERT INTO app.ticks SELECT user_id, ?::int, ach_id FROM app.ticks WHERE user_id = ? AND game_id = ? ON CONFLICT DO NOTHING', to.id, req.user.id, g.id);
+      }
     }
     res.json({ gameId: to.id });
   });
@@ -700,14 +726,19 @@ export function createApp({ db, sources, config }) {
     const g = await gameFor(req.user, req.params.id); const u = req.user;
     const friend = req.query.von ? (await friendsWith(u.id, g.id)).find((f) => f.id === intId(req.query.von)) ?? fail(404, 'Diese Achievements werden nicht mit dir geteilt.') : null;
     const owner = friend ? await db.get('SELECT * FROM app.users WHERE id = ?', friend.id) : u;
-    if (!['steam', 'ra'].includes(g.source)) return res.json({ state: 'none', items: [] });
-    const row = await db.get('SELECT * FROM app.achievement_cache WHERE game_id = ?', g.id);
+    if (!byHand(g) && !['steam', 'ra'].includes(g.source)) return res.json({ state: 'none', items: [] });
+    const hand = byHand(g) ? await handList(g, owner) : null;
+    const row = hand ? null : await db.get('SELECT * FROM app.achievement_cache WHERE game_id = ?', g.id);
     let items = row && JSON.parse(row.items);
     // Listen aus der Zeit vor der DLC-Zuordnung kennen set noch nicht.
     const stale = !row || row.fetched_at < Date.now() - 24 * HOUR || (g.source === 'steam' && items.length > 0 && items[0].set === undefined);
     let unlocked = null; let progress = 'not_connected'; let problem = null;
 
-    if (g.source === 'ra') {
+    if (hand) {
+      if (hand.problem) return res.json({ state: 'unavailable', message: hand.problem, items: [] });
+      items = hand.items; progress = 'ok';
+      unlocked = new Map((await db.all('SELECT ach_id FROM app.ticks WHERE user_id = ? AND game_id = ?', owner.id, g.id)).map((t) => [t.ach_id, null]));
+    } else if (g.source === 'ra') {
       // Der Fortschritt ist bei RetroAchievements öffentlich, deshalb genügt irgendein gültiger Schlüssel. Der eigene hat Vorrang.
       const key = raKey(u) ?? raKey(owner);
       if (!key && !items) return res.json({ state: 'needs_ra_key', items: [] });
@@ -757,22 +788,24 @@ export function createApp({ db, sources, config }) {
       const s = pick && named.has(pick) ? { dlc: pick, name: named.get(pick) } : a.set; return s ? { dlc: s.dlc, name: s.name } : null;
     };
     res.json({
-      scan: g.source === 'steam' && items.length > 0 && scanDue(g), assign: dlcs.length > 0, state: items.length ? 'ok' : 'none', progress, message: progress === 'failed' && !friend ? problem : undefined,
+      origin: hand?.origin ?? undefined, by: hand?.by, scan: hasGuides(g) && items.length > 0 && scanDue(g), assign: dlcs.length > 0, state: items.length ? 'ok' : 'none', progress, message: progress === 'failed' && !friend ? problem : undefined,
       items: items.map(({ missable, ...a }) => ({
         ...a, set: setOf(a), unlocked: unlocked ? unlocked.has(a.id) : null, unlockedAt: unlocked?.get(a.id) ?? null,
         missable: { official: !!missable, mine: mine.has(a.id), friends: byFriend.get(a.id) ?? [], guide: hinted.get(a.id) ?? null },
       })),
     });
   });
-  const hintsOf = (g) => (g.source !== 'steam' ? [] : listedMissable(g.ext_id) ?? JSON.parse(g.hints ?? '[]'));
-  const scanDue = (g) => !listedMissable(g.ext_id) && g.hints_at < Date.now() - 60 * 24 * HOUR && g.hints_try < Date.now() - HOUR;
+  // Auch eine Trophäenliste, die von Steam stammt, trägt die Kennungen von Steam.
+  const appOf = (g) => (g.source === 'steam' ? g.ext_id : g.steam_app); const hasGuides = (g) => !!appOf(g);
+  const hintsOf = (g) => (!hasGuides(g) ? [] : listedMissable(appOf(g)) ?? JSON.parse(g.hints ?? '[]'));
+  const scanDue = (g) => !listedMissable(appOf(g)) && g.hints_at < Date.now() - 60 * 24 * HOUR && g.hints_try < Date.now() - HOUR;
   /** Wertet Guides zu einem Spiel aus, für alle Nutzer zusammen nur alle 60 Tage und nie mehr als ein Spiel je Minute. */
   api.post('/games/:id/missable-scan', async (req, res) => {
     const g = await gameFor(req.user, req.params.id);
-    if (g.source !== 'steam' || !scanDue(g) || (await db.get('SELECT count(*)::int AS n FROM app.games WHERE hints_try > ?', Date.now() - 60e3)).n >= 1) return res.json({ changed: false });
+    if (!hasGuides(g) || !scanDue(g) || (await db.get('SELECT count(*)::int AS n FROM app.games WHERE hints_try > ?', Date.now() - 60e3)).n >= 1) return res.json({ changed: false });
     await db.run('UPDATE app.games SET hints_try = ? WHERE id = ?', Date.now(), g.id);
     try {
-      const hints = await sources.steamMissable(g.ext_id);
+      const hints = await sources.steamMissable(appOf(g));
       await db.run('UPDATE app.games SET hints = ?, hints_at = ? WHERE id = ?', JSON.stringify(hints), Date.now(), g.id);
       res.json({ changed: hints.length > 0 });
     } catch (e) { console.error('Guides:', e.message); res.json({ changed: false }); }
@@ -818,10 +851,48 @@ export function createApp({ db, sources, config }) {
     res.json({ ok: true });
   });
 
+  // ---------- Von Hand abhaken ----------
+  const byHandOr400 = async (req) => {
+    const g = await gameFor(req.user, req.params.id); if (!byHand(g)) fail(400, 'Bei diesem Spiel lassen sich Achievements nicht von Hand pflegen.');
+    if (!await entryOf(req.user.id, g.id)) fail(404, 'Dieses Spiel steht nicht in deiner Sammlung.');
+    return g;
+  };
+  const storeOwn = (userId, gameId, items) => db.run('INSERT INTO app.own_lists VALUES (?,?,?) ON CONFLICT (user_id, game_id) DO UPDATE SET items = excluded.items', userId, gameId, JSON.stringify(items));
+  const countTicks = async (userId, gameId, items) => {
+    const ticked = new Set((await db.all('SELECT ach_id FROM app.ticks WHERE user_id = ? AND game_id = ?', userId, gameId)).map((t) => t.ach_id));
+    await saveProgress(userId, gameId, items.filter((a) => ticked.has(a.id)).length, items.length);
+  };
+  api.put('/games/:id/ticks', async (req, res) => {
+    const g = await byHandOr400(req); const { achievementIds: ids, on } = req.body ?? {}; const { items, origin } = await handList(g, req.user); const known = new Set(items.map((a) => a.id));
+    if (!Array.isArray(ids) || !ids.length || ids.length > 1000 || !ids.every((x) => known.has(x))) fail(404, 'Dieses Achievement gibt es nicht.');
+    // Die Liste eines Freundes kann verschwinden, die eigenen Haken sollen bleiben.
+    if (origin === 'friend') await storeOwn(req.user.id, g.id, items);
+    if (on) await db.run('INSERT INTO app.ticks (user_id, game_id, ach_id) SELECT ?::int, ?::int, x FROM jsonb_array_elements_text(?::text::jsonb) AS x ON CONFLICT DO NOTHING', req.user.id, g.id, JSON.stringify([...new Set(ids)]));
+    else await db.run('DELETE FROM app.ticks WHERE user_id = ? AND game_id = ? AND ach_id IN (SELECT jsonb_array_elements_text(?::text::jsonb))', req.user.id, g.id, JSON.stringify(ids));
+    await countTicks(req.user.id, g.id, items); res.json({ ok: true });
+  });
+  /** Eigene Liste. Gleiche Namen behalten Kennung, Bild und Haken. Eine leere Liste stellt die automatische wieder her. */
+  api.put('/games/:id/own-list', async (req, res) => {
+    const g = await byHandOr400(req); const rows = req.body?.items;
+    if (!Array.isArray(rows) || rows.length > 300) fail(400, 'Eine Liste kann höchstens 300 Einträge haben.');
+    if (!rows.length) await db.run('DELETE FROM app.own_lists WHERE user_id = ? AND game_id = ?', req.user.id, g.id);
+    else {
+      const key = (s) => s.toLowerCase().replace(/\s+/g, ' ').trim(); const left = [...(await handList(g, req.user)).items]; const used = new Set();
+      const items = rows.map((r) => {
+        const title = str(r?.title, 150, 'Der Name').trim() || fail(400, 'Jeder Eintrag braucht einen Namen.'); const desc = String(r?.desc ?? '').trim().slice(0, 400);
+        const at = left.findIndex((a) => key(a.title) === key(title)); const same = at < 0 ? null : left.splice(at, 1)[0];
+        let id = same?.id ?? `eigen:${key(title)}`; for (let n = 2; used.has(id); n++) id = `eigen:${key(title)}:${n}`; used.add(id);
+        return same ? { ...same, title, desc, hidden: same.hidden && desc === same.desc } : { id, title, desc, icon: null, hidden: false, percent: null, set: null };
+      });
+      await storeOwn(req.user.id, g.id, items);
+    }
+    const { items } = await handList(g, req.user); await countTicks(req.user.id, g.id, items); res.json({ ok: true });
+  });
+
   api.put('/games/:id/missable', async (req, res) => {
     const g = await gameFor(req.user, req.params.id);
     const ach = str(req.body?.achievementId, 200, 'Das Achievement');
-    const items = JSON.parse((await db.get('SELECT items FROM app.achievement_cache WHERE game_id = ?', g.id))?.items ?? '[]');
+    const items = byHand(g) ? (await handList(g, req.user)).items : JSON.parse((await db.get('SELECT items FROM app.achievement_cache WHERE game_id = ?', g.id))?.items ?? '[]');
     if (!items.some((a) => a.id === ach)) fail(404, 'Dieses Achievement gibt es nicht.');
     const on = !!req.body.on;
     // Wer der Angabe eines Guides widerspricht, sieht sie nicht mehr.

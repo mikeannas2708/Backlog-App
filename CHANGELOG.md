@@ -2,6 +2,12 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.30.0 (2027-01-01)
+
+- Neu: PlayStation- und Xbox-Spiele zeigen ihre Trophäen und Achievements. Die Liste kommt von der Steam-Fassung desselben Spiels, du hakst selbst ab, was du hast.
+- Gibt es das Spiel nicht bei Steam, fügst du die Liste aus einem Guide ein. Jede Liste lässt sich bearbeiten, etwa um Platin zu ergänzen.
+- Fortschritt, Medaille und Funkeln gelten damit auch für diese Spiele, und deine Freunde sehen sie.
+
 ## 1.29.0 (2027-01-01)
 
 - Neu: Verpassbare Achievements werden auch bei Steam-Spielen automatisch markiert, zum Beispiel bei The Witcher 3, Fallout 4, Dark Souls III und Black Myth: Wukong. Bei anderen Spielen sucht die App in den Achievement-Guides der Steam-Community. Der Guide ist verlinkt, und falsche Angaben blendest du mit „Stimmt nicht“ aus.

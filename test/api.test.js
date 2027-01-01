@@ -124,6 +124,27 @@ test('Verpassbar laut Liste: bekannte Spiele ohne Abfrage bei Steam', () => {
   const all = listedMissable('292030'); assert.ok(all[0].ids.includes('FULL_CREW')); assert.ok(all.every((g) => /^https:/.test(g.url) && new Set(g.ids).size === g.ids.length));
 });
 
+test('Trophäen von Hand: Liste von Steam, abhaken, eigene Liste, Freunde', async () => {
+  await db.run('DELETE FROM app.attempts'); const [a, b] = [await user(), await user()]; await befriend(a, b); const look = async (c, id, q = '') => (await c('GET', `/games/${id}/achievements${q}`)).body;
+  const id = await add(a, { source: 'igdb', extId: '77-9', status: 'playing' }); const list = await look(a, id);
+  assert.deepEqual([list.origin, list.progress, list.items.length, list.items.filter((x) => x.unlocked).length], ['steam', 'ok', 3, 0]);
+  const tick = (c, game, achievementIds, on = true) => c('PUT', `/games/${game}/ticks`, { achievementIds, on });
+  assert.equal((await tick(a, id, ['ACH.PARTY', 'ACH.SECRET'])).status, 200); assert.equal((await tick(a, id, ['x'])).status, 404); assert.equal((await tick(b, id, ['ACH.PARTY'])).status, 404);
+  await tick(a, id, ['ACH.SECRET'], false); assert.deepEqual((await a('GET', `/games/${id}`)).body.entry.achievements, { unlocked: 1, total: 3 });
+  // Eine eigene Liste ergänzt Platin, der Haken bleibt.
+  const save = (c, game, items) => c('PUT', `/games/${game}/own-list`, { items });
+  await save(a, id, [{ title: 'Platin', desc: 'Alles' }, { title: 'party für einen', desc: 'Neu' }]);
+  const own = await look(a, id); assert.deepEqual(own.items.map((x) => [x.id, x.unlocked]), [['eigen:platin', false], ['ACH.PARTY', true]]); assert.equal(own.origin, 'own');
+  const me = (await a('GET', '/me')).body; assert.equal((await look(b, id, `?von=${me.id}`)).items.length, 2); assert.equal((await look(b, id)).items.length, 3);
+  await save(a, id, []); assert.deepEqual([(await look(a, id)).items.length, (await look(a, id)).items[1].unlocked], [3, true]);
+  // Ohne Fassung bei Steam hilft die Liste eines Freundes, und sie bleibt nach dem ersten Haken erhalten.
+  const solo = await add(a, { source: 'igdb', extId: '10-48', status: 'done' }); assert.equal((await look(a, solo)).state, 'none'); await save(a, solo, [{ title: 'Eins' }, { title: 'Eins' }]);
+  await add(b, { source: 'igdb', extId: '10-48', status: 'done' }); const lent = await look(b, solo); assert.deepEqual([lent.origin, lent.by], ['friend', a.username]);
+  await tick(b, solo, lent.items.map((x) => x.id)); await save(a, solo, []); assert.equal((await look(b, solo)).items.filter((x) => x.unlocked).length, 2);
+  assert.equal((await save(a, solo, [{ title: '' }])).status, 400);
+  const sw = await add(a, { source: 'igdb', extId: '7346-130', status: 'done' }); assert.equal((await look(a, sw)).state, 'none'); assert.equal((await save(a, sw, [{ title: 'x' }])).status, 400);
+});
+
 test('DLCs: Zuordnung von Steam, eigene Zuordnung, Besitz', async () => {
   await db.run('DELETE FROM app.attempts');
   const [a, b] = [await user(), await user()]; await befriend(a, b); const sets = async (c, id) => (await c('GET', `/games/${id}/achievements`)).body;

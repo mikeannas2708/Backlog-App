@@ -8,7 +8,7 @@ export type Game = {
   id: number; source: 'steam' | 'ra' | 'igdb' | 'manual'; extId: string; title: string; cover: string | null; header: string | null;
   description: string | null; descriptionSource: string | null; genres: string[];
   trailer: { youtube?: string; hls?: string; mp4?: string; poster?: string; name?: string } | null;
-  platform: string | null; platforms: Platform[]; developer: string | null; released: string | null; price: Price | null; offers: Offer[]; storeUrl: string | null; editable?: boolean;
+  platform: string | null; platforms: Platform[]; developer: string | null; released: string | null; price: Price | null; offers: Offer[]; storeUrl: string | null; byHand: boolean; editable?: boolean;
 };
 export type Guide = { title: string; url: string; site?: string; missable?: boolean };
 export type Progress = { unlocked: number; total: number };
