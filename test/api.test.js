@@ -413,7 +413,7 @@ test('Profilbild: nur echte JPEGs, für Freunde sichtbar, entfernbar', async () 
   assert.equal((await b('GET', '/friends')).body.friends[0].avatar, null);
 });
 
-test('Hintergrundbild: nur für das eigene Konto, große Bilder erlaubt, entfernbar', async () => {
+test('Hintergrundbild: auch auf dem Profil für Freunde, große Bilder erlaubt, entfernbar', async () => {
   await db.run('DELETE FROM app.attempts'); const [a, b] = [await user(), await user()];
   const url = (size) => `data:image/jpeg;base64,/9j/${'A'.repeat(size)}`;
   assert.equal((await a('GET', '/me')).body.background, null); assert.equal((await a('GET', '/me/background')).body.image, null);
@@ -421,6 +421,8 @@ test('Hintergrundbild: nur für das eigene Konto, große Bilder erlaubt, entfern
   const { background } = (await a('PUT', '/me/background', { image: url(800000) })).body;
   assert.equal((await a('GET', '/me')).body.background, background); assert.equal((await a('GET', '/me/background')).body.image, url(800000));
   assert.equal((await b('GET', '/me/background')).body.image, null);
+  assert.equal((await b('GET', `/friends/${a.id}/background`)).status, 404); await befriend(a, b);
+  assert.equal((await b('GET', `/friends/${a.id}/entries`)).body.background, background); assert.equal((await b('GET', `/friends/${a.id}/background`)).body.image, url(800000));
   await a('DELETE', '/me/background'); assert.equal((await a('GET', '/me')).body.background, null); assert.equal((await a('GET', '/me/background')).body.image, null);
 });
 

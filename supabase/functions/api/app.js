@@ -271,7 +271,7 @@ export function createApp({ db, sources, config }) {
     res.json({ ok: true });
   });
   api.delete('/me/avatar', async (req, res) => { await db.run('DELETE FROM app.avatars WHERE user_id = ?', req.user.id); res.json({ ok: true }); });
-  // Das Hintergrundbild sieht nur, wem es gehört.
+  // Das eigene Hintergrundbild. Freunde laden es über /friends/:id/background.
   api.get('/me/background', async (req, res) => { res.json({ image: (await db.get('SELECT image FROM app.backgrounds WHERE user_id = ?', req.user.id))?.image ?? null }); });
   api.put('/me/background', async (req, res) => {
     const image = jpeg(req.body?.image, 900000); const background = Date.now().toString(36);
@@ -924,7 +924,7 @@ export function createApp({ db, sources, config }) {
     return f && await areFriends(me.id, f.id) ? f : fail(404, 'Ihr seid nicht befreundet.');
   };
   const profileOf = async (f) => ({
-    username: f.username, avatar: (await db.get('SELECT image FROM app.avatars WHERE user_id = ?', f.id))?.image ?? null, bio: f.bio, since: f.created_at, share: publicUser(f).share,
+    username: f.username, avatar: (await db.get('SELECT image FROM app.avatars WHERE user_id = ?', f.id))?.image ?? null, background: f.background, bio: f.bio, since: f.created_at, share: publicUser(f).share,
     items: (await listEntries(f.id, false)).filter((x) => shares(f, x.entry.status)),
   });
   api.get('/friends', async (req, res) => {
@@ -964,6 +964,9 @@ export function createApp({ db, sources, config }) {
   });
   api.get('/friends/:id/entries', async (req, res) => {
     res.json(await profileOf(await friendOr404(req.user, req.params.id)));
+  });
+  api.get('/friends/:id/background', async (req, res) => {
+    const f = await friendOr404(req.user, req.params.id); res.json({ image: (await db.get('SELECT image FROM app.backgrounds WHERE user_id = ?', f.id))?.image ?? null });
   });
   /** Das eigene Profil, genau so, wie Freunde es sehen. */
   api.get('/profile', async (req, res) => res.json(await profileOf(req.user)));

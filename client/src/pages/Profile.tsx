@@ -6,7 +6,7 @@ import { useApp } from '../main';
 import { Avatar, Dialog, Empty, ErrorNote, GameTile, Loading, Medal, Stars } from '../ui';
 import { GameList } from './Library';
 
-export type ProfileData = { username: string; avatar: string | null; bio: string; since: number; share: Me['share']; items: Item[] };
+export type ProfileData = { username: string; avatar: string | null; background: string | null; bio: string; since: number; share: Me['share']; items: Item[] };
 const byRating = (a: Item, b: Item) => (b.entry.rating ?? 0) - (a.entry.rating ?? 0) || a.game.title.localeCompare(b.game.title, 'de');
 
 /** Eine Reihe ganzer Cover. Die Pfeile am Rand schieben sie um je ein Spiel weiter, wischen geht auch. */

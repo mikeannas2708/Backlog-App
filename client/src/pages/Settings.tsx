@@ -39,7 +39,7 @@ function OwnPicture() {
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
   const remove = async () => { setBusy(true); setError(null); try { await api('DELETE', '/me/background'); applyPicture(null); await refresh(); say('Hintergrundbild entfernt'); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } };
-  return <div className="own"><h3>Eigenes Hintergrundbild</h3><p className="muted">Liegt hinter jedem Design, das du oben wählst. Nur du siehst es. Am besten passt ein Bild im Querformat.</p>
+  return <div className="own"><h3>Eigenes Hintergrundbild</h3><p className="muted">Liegt hinter jedem Design, das du oben wählst. Freunde sehen es, wenn sie dein Profil öffnen. Am besten passt ein Bild im Querformat.</p>
     {own && <img src={own.image} alt="Dein Hintergrundbild" />}
     <div className="actions"><label className="button file" aria-disabled={busy}><input type="file" accept="image/*" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; choose(f); }} />{busy ? 'Einen Moment …' : own ? 'Anderes Bild wählen' : 'Bild auswählen'}</label>
       {own && <button className="danger" disabled={busy} onClick={remove}>Bild entfernen</button>}</div><ErrorNote text={error} /></div>;
