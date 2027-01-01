@@ -10,7 +10,7 @@ export type Game = {
 };
 export type Guide = { title: string; url: string; site?: string; missable?: boolean };
 export type Entry = {
-  id: number; status: Status; rating: number | null; tags: string[]; finishedAt: number | null; createdAt: number;
+  id: number; status: Status; rating: number | null; favorite: boolean; tags: string[]; finishedAt: number | null; createdAt: number;
   notes: string; guides: Guide[]; trailerUrl: string | null; trailerId: string | null; description: string | null;
 };
 export type Item = { game: Game; entry: Entry };

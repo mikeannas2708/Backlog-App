@@ -2,6 +2,12 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.14.0 (2027-01-01)
+
+- Neu: Markiere Spiele mit dem Herz als Lieblingsspiele, auf der Spielseite, im Menü am Cover oder in der Listenansicht.
+- Neu: Auf den Profilseiten deiner Freunde stehen deren Lieblingsspiele groß ganz oben.
+- Du kannst deine Bibliothek nach Lieblingsspielen sortieren.
+
 ## 1.13.0 (2027-01-01)
 
 - Neu: In der Kachelansicht änderst du die Liste eines Spiels über das Menü oben rechts am Cover.

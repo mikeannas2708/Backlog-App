@@ -274,6 +274,18 @@ test('Achievements von Freunden: nur aus geteilten Listen, ohne fremde Schlüsse
   assert.equal((await of(a, ra, b)).status, 404); assert.equal((await of(a, steam, b)).status, 200);
 });
 
+test('Lieblingsspiele: Freunde sehen sie nur aus geteilten Listen', async () => {
+  await db.run('DELETE FROM app.attempts');
+  const [a, b] = [await user(), await user()]; await befriend(a, b);
+  const id = await add(a, { source: 'steam', extId: '620', status: 'done' });
+  assert.equal((await a('PATCH', `/entries/${id}`, { favorite: 'ja' })).status, 400);
+  assert.equal((await a('PATCH', `/entries/${id}`, { favorite: true })).body.favorite, true);
+  const seen = async () => (await b('GET', `/friends/${a.id}/entries`)).body.items.map((i) => i.entry.favorite);
+  assert.deepEqual(await seen(), [true]);
+  await a('PATCH', '/me', { share: { done: false } });
+  assert.deepEqual(await seen(), []);
+});
+
 test('CSV-Titel zuordnen: genau, ähnlich, unbekannt', async () => {
   const c = await user();
   await add(c, { source: 'steam', extId: '620', status: 'done' });

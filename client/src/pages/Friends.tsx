@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react';
+import { Heart } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { api, useLoad, type Game, type Item, type Me, type Person, type Status } from '../api';
+import { api, STATUS, useLoad, type Game, type Item, type Me, type Person, type Status } from '../api';
 import { useApp } from '../main';
-import { Cover, Dialog, Empty, ErrorNote, Loading } from '../ui';
+import { Cover, Dialog, Empty, ErrorNote, GameTile, Loading, Stars } from '../ui';
 import { GameList } from './Library';
 
 type Rec = { id: number; from: string; message: string; game: Game; owned: boolean };
@@ -34,7 +35,7 @@ export function FriendsPage() {
       {!!d?.outgoing.length && <ul className="rows">{d.outgoing.map((p) => <li key={p.id}><span className="grow muted">Anfrage an {p.username} ist offen</span><button className="link" onClick={() => act(() => api('DELETE', `/friends/${p.id}`))}>Zurückziehen</button></li>)}</ul>}
     </section>
     <section><h2>Was deine Freunde sehen</h2><div className="checks">{([['backlog', 'Backlog und aktuelle Spiele'], ['done', 'Durchgespielte und abgebrochene Spiele mit Bewertung'], ['wishlist', 'Wishlist']] as const).map(([k, l]) =>
-      <label key={k}><input type="checkbox" checked={me.share[k]} onChange={(e) => share(k, e.target.checked)} />{l}</label>)}</div><p className="muted">Bei Spielen aus diesen Listen sehen sie auch deinen Achievement-Fortschritt. Notizen bleiben immer privat.</p></section>
+      <label key={k}><input type="checkbox" checked={me.share[k]} onChange={(e) => share(k, e.target.checked)} />{l}</label>)}</div><p className="muted">Bei Spielen aus diesen Listen sehen sie auch deinen Achievement-Fortschritt. Deine Lieblingsspiele daraus stehen auf deinem Profil ganz oben. Notizen bleiben immer privat.</p></section>
   </div>;
 }
 
@@ -43,8 +44,11 @@ export function FriendPage() {
   const { data, error, reload } = useLoad<{ username: string; share: Me['share']; items: Item[] }>(`/friends/${id}/entries`);
   if (!data) return error ? <ErrorNote text={error} retry={reload} /> : <Loading />;
   const tabs: Status[] = [...(data.share.done ? ['done'] as const : []), ...(data.share.backlog ? ['playing', 'backlog'] as const : []), ...(data.share.wishlist ? ['wishlist'] as const : []), ...(data.share.done ? ['dropped'] as const : [])];
+  const favorites = data.items.filter((i) => i.entry.favorite && i.entry.status !== 'wishlist').sort((a, b) => (b.entry.rating ?? 0) - (a.entry.rating ?? 0) || a.game.title.localeCompare(b.game.title, 'de'));
   const end = async () => { try { await api('DELETE', `/friends/${id}`); refresh(); go('/freunde'); } catch (e) { setAsk(false); say((e as Error).message); } };
   return <><div className="title-row"><h1>{data.username}</h1><button className="danger" onClick={() => setAsk(true)}>Freundschaft beenden</button></div>
+    {favorites.length > 0 && <section className="favorites"><h2><Heart size={20} />Lieblingsspiele</h2><ul>{favorites.map(({ game, entry }) => <GameTile key={game.id} game={game} from={id}>
+      <div className="tile-meta">{entry.rating ? <Stars value={entry.rating} /> : <span className="muted">{STATUS[entry.status]}</span>}</div></GameTile>)}</ul></section>}
     {tabs.length ? <GameList items={data.items} tabs={tabs} base={false} from={id} /> : <Empty title="Hier wird gerade nichts geteilt" />}
     {ask && <Dialog title="Freundschaft beenden?" onClose={() => setAsk(false)}><p>Ihr seht danach die Listen des anderen nicht mehr.</p><div className="actions"><button className="danger solid" onClick={end}>Beenden</button><button onClick={() => setAsk(false)}>Abbrechen</button></div></Dialog>}</>;
 }

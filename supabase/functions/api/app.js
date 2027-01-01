@@ -282,7 +282,7 @@ export function createApp({ db, sources, config }) {
     storeUrl: g.source === 'steam' ? `https://store.steampowered.com/app/${g.ext_id}/` : null,
   });
   const entryJson = (e, own = true) => e && ({
-    id: e.id, status: e.status, rating: e.rating, tags: JSON.parse(e.tags), finishedAt: e.finished_at, createdAt: e.created_at,
+    id: e.id, status: e.status, rating: e.rating, favorite: e.favorite, tags: JSON.parse(e.tags), finishedAt: e.finished_at, createdAt: e.created_at,
     ...(own && { notes: e.notes, guides: JSON.parse(e.guides), trailerUrl: e.trailer_url, trailerId: youtubeId(e.trailer_url), description: e.description }),
   });
   const friendsOf = (id) => db.all(
@@ -497,6 +497,7 @@ export function createApp({ db, sources, config }) {
       if (r !== null && !(typeof r === 'number' && r >= 0.5 && r <= 5 && Number.isInteger(r * 2))) fail(400, 'Bewertungen gehen von einem halben bis fünf Sterne.');
       set.rating = r;
     }
+    if ('favorite' in b) { if (typeof b.favorite !== 'boolean') fail(400, 'Diese Angabe ist ungültig.'); set.favorite = b.favorite; }
     if ('notes' in b) set.notes = str(b.notes, 5000, 'Die Notiz');
     if ('tags' in b) set.tags = JSON.stringify(tagList(b.tags));
     if ('description' in b) set.description = str(b.description, 3000, 'Die Beschreibung') || null;

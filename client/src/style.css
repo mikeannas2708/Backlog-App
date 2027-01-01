@@ -49,6 +49,10 @@ footer { max-width: 1180px; margin: auto; padding: 0 24px 32px; font-size: .9rem
 .views { display: flex; gap: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); flex: none; } .views button.icon { min-height: 42px; width: 42px; color: var(--soft); } .views button[aria-pressed=true] { background: var(--ink); color: var(--bg); }
 .move { min-height: 38px; padding: 4px 8px; font-size: .9rem; }
 .tile { position: relative; } .cover-menu { position: absolute; top: 6px; right: 6px; } .cover-menu > .icon { width: 40px; min-height: 40px; border-radius: 8px; background: #16151fd9; color: #fff; } .cover-menu > .icon:hover, .cover-menu > .icon[aria-expanded=true] { background: #16151f; }
+.fav[aria-pressed=true] { color: var(--berry); } .fav[aria-pressed=true] svg, .fav-mark svg, .favorites h2 svg { fill: currentColor; }
+.fav-mark { color: var(--berry); flex: none; display: inline-flex; } .tile-cover .fav-mark { position: absolute; left: 6px; top: 6px; width: 40px; height: 40px; border-radius: 8px; background: var(--berry); color: var(--berry-ink); align-items: center; justify-content: center; }
+.favorites { background: var(--card); border-radius: 14px; padding: 20px 22px; } .favorites h2 { display: flex; align-items: center; gap: 9px; } .favorites h2 svg { color: var(--berry); } .favorites ul { display: grid; grid-auto-flow: column; grid-auto-columns: 190px; gap: 20px; overflow-x: auto; scrollbar-width: thin; padding: 3px 3px 8px; margin: -3px; }
+.menu .fav { border-top: 1px solid var(--line); border-radius: 0 0 6px 6px; margin-top: 4px; }
 .menu { position: absolute; top: 44px; right: 0; z-index: 4; width: 172px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 5px; display: grid; box-shadow: 0 8px 24px #0005; scroll-margin: 80px 0 90px; } .menu button { justify-content: space-between; border: 0; background: none; padding: 8px 11px; min-height: 42px; } .menu button:hover { background: var(--bg); } .menu button[aria-pressed=true] { color: var(--berry); }
 .games li { padding: 9px 14px; content-visibility: auto; contain-intrinsic-size: auto 88px; } .games .move { width: 176px; flex: none; } .games .row-link:hover strong { text-decoration: underline; } .games strong { overflow-wrap: anywhere; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 28px 20px; }
@@ -96,6 +100,7 @@ dialog { border: 0; border-radius: 14px; padding: 0; background: var(--bg); colo
   nav { position: fixed; z-index: 10; inset: auto 0 0; background: var(--card); border-top: 1px solid var(--line); justify-content: space-around; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); gap: 0; } nav a { flex: 1; flex-direction: column; gap: 2px; font-size: .72rem; padding: 5px 0; justify-content: center; } nav .badge { position: absolute; top: 0; left: calc(50% + 6px); }
   .grid { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 22px 14px; }
   .game { grid-template-columns: minmax(0, 1fr); gap: 22px; } .game-side { grid-template-columns: 124px minmax(0, 1fr); align-items: end; } .toast { bottom: 92px; }
+  .favorites { padding: 16px; } .favorites ul { grid-auto-columns: 148px; gap: 14px; }
   .ach-head { top: 0; } .ach-head .progress { flex-wrap: nowrap; } .ach-head .progress span { flex: none; } .ach-head progress { flex: 1; min-width: 0; }
   .achs li, .rows li { flex-wrap: wrap; } .ach-miss { width: 100%; display: flex; justify-content: space-between; } .rows .row-link { flex-basis: 100%; }
 }

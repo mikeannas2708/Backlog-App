@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ExternalLink, Send, TriangleAlert, X } from 'lucide-react';
+import { ExternalLink, Heart, Send, TriangleAlert, X } from 'lucide-react';
 import { api, day, decimal, STATUS, useLoad, type Achievement, type Entry, type Game, type Guide, type Person, type Status } from '../api';
 import { useApp } from '../main';
 import { Cover, Dialog, ErrorNote, Loading, PriceTag, StarInput, Stars, Tags } from '../ui';
@@ -36,6 +36,7 @@ export function GamePage() {
       {entry ? <div className="panel">
         <label className="inline">Liste<select value={entry.status} onChange={(e) => patch({ status: e.target.value as Status })}>{Object.entries(STATUS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
         {entry.status !== 'wishlist' && <StarInput value={entry.rating} onChange={(rating) => patch({ rating })} />}
+        {entry.status !== 'wishlist' && <button className="fav" aria-pressed={entry.favorite} onClick={() => patch({ favorite: !entry.favorite })}><Heart size={18} />Lieblingsspiel</button>}
         {entry.finishedAt && <span className="muted">Durchgespielt am {day(entry.finishedAt)}</span>}
       </div> : <div className="panel"><button className="primary" onClick={() => add('backlog')}>In den Backlog</button><button onClick={() => add('wishlist')}>Auf die Wishlist</button><button onClick={() => add('done')}>Durchgespielt</button></div>}
       {text ? <p className="desc">{text}{!entry?.description && game.descriptionSource === 'Wikipedia' && <small className="muted"> Quelle: Wikipedia (CC BY-SA)</small>}</p>
