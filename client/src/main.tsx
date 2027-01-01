@@ -15,7 +15,7 @@ import { FriendPage, FriendsPage } from './pages/Friends';
 import { SettingsPage } from './pages/Settings';
 import { finishSteam } from './steam';
 import { NewsPage } from './pages/News';
-import { current, hasNews } from './changelog';
+import { current, hasNews, markSeen } from './changelog';
 import { Dialog, ErrorNote, Loading } from './ui';
 
 type Ctx = { me: Me; refresh: () => Promise<void>; signOut: () => void; showCode: (code: string) => void; say: (text: string) => void };
@@ -25,7 +25,7 @@ export const useApp = () => useContext(AppCtx);
 const ICON = `${import.meta.env.BASE_URL}icon.svg`;
 const Mark = () => <img src={ICON} alt="" width="26" height="26" />;
 
-function Shell({ news, code, closeCode }: { news: boolean; code: string | null; closeCode: () => void }) {
+function Shell({ news, closeNews, code, closeCode }: { news: boolean; closeNews: () => void; code: string | null; closeCode: () => void }) {
   const { me } = useApp();
   const { pathname } = useLocation();
   useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
@@ -45,7 +45,7 @@ function Shell({ news, code, closeCode }: { news: boolean; code: string | null; 
         <NavLink to="/einstellungen"><Settings size={20} /><span>Konto</span></NavLink>
       </nav>
     </div></header>
-    <main>{news && <p className="news"><span>Version {current} ist da.</span><Link to="/neuigkeiten">Was ist neu?</Link></p>}
+    <main>{news && <p className="news closable"><span>Version {current} ist da.</span><Link to="/neuigkeiten">Was ist neu?</Link><button className="icon" aria-label="Hinweis auf neue Version schließen" title="Hinweis schließen" onClick={closeNews}><X size={18} /></button></p>}
       {hint && !me.hasRecovery && !code && <p className="news closable"><span>Du hast noch keinen Notfallcode, falls du dein Passwort vergisst.</span><Link to="/einstellungen">Im Konto erstellen</Link><button className="icon" aria-label="Hinweis schließen" title="Hinweis schließen" onClick={closeHint}><X size={18} /></button></p>}<Outlet /></main>
     {code && <Dialog title="Dein Notfallcode" onClose={closeCode}>
       <p>Damit kannst du dein Passwort zurücksetzen, falls du es vergisst. Speichere ihn jetzt an einem sicheren Ort, denn er wird nur dieses eine Mal angezeigt.</p>
@@ -79,7 +79,7 @@ function App() {
   let view;
   if (me === undefined) view = <main>{error ? <ErrorNote text={error} retry={refresh} /> : <Loading />}</main>;
   else if (!me) view = <Routes><Route path="/registrieren" element={<Auth mode="register" done={refresh} showCode={setCode} />} /><Route path="/passwort-vergessen" element={<Auth mode="reset" done={refresh} showCode={setCode} />} /><Route path="*" element={<Auth mode="login" done={refresh} showCode={setCode} />} /></Routes>;
-  else view = <AppCtx.Provider value={{ me, refresh, signOut, showCode: setCode, say }}><Routes><Route element={<Shell news={news} code={code} closeCode={() => setCode(null)} />}>
+  else view = <AppCtx.Provider value={{ me, refresh, signOut, showCode: setCode, say }}><Routes><Route element={<Shell news={news} closeNews={() => { markSeen(); seen(); }} code={code} closeCode={() => setCode(null)} />}>
     <Route index element={<LibraryPage />} />
     <Route path="wishlist" element={<WishlistPage />} />
     <Route path="hinzufuegen" element={<AddPage />} />
