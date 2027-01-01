@@ -46,9 +46,10 @@ export async function fakeFetch(url, init) {
     return json(ids.map((id) => ({ id, deals: [deal(61, 'Steam', 1, 2), deal(35, 'GOG', 500, 2450), deal(16, 'Epic Game Store', 2450, 2450)] })));
   }
   if (u.hostname === 'searching.nintendo-europe.com') return json({ response: { docs: [
-    { title: 'Zelda DLC-Paket', url: '/de-de/x.html', system_names_txt: ['Nintendo Switch'], price_regular_f: 20 },
-    { title: 'Zelda™ – Nintendo Switch 2 Edition', url: '/de-de/z2.html', system_names_txt: ['Nintendo Switch 2'], price_regular_f: 79.99 },
-    { title: 'Zelda™', url: '/de-de/z.html', system_names_txt: ['Nintendo Switch'], price_regular_f: 69.99, price_discounted_f: 46.89 }] } });
+    { title: 'Zelda DLC-Paket', url: '/de-de/x.html', system_names_txt: ['Nintendo Switch'], nsuid_txt: ['70050000000001'] },
+    { title: 'Zelda™ – Nintendo Switch 2 Edition', url: '/de-de/z2.html', system_names_txt: ['Nintendo Switch 2'], nsuid_txt: ['70050000000002', '70010000000002'] },
+    { title: 'Zelda™', url: '/de-de/z.html', system_names_txt: ['Nintendo Switch'], nsuid_txt: ['70010000000003', '70070000000003'] }] } });
+  if (u.hostname === 'api.ec.nintendo.com') return json({ prices: [q.get('ids') === '70010000000002' ? { regular_price: { currency: 'EUR', raw_value: '79.99' } } : { regular_price: { currency: 'EUR', raw_value: '69.99' }, discount_price: { currency: 'EUR', raw_value: '46.89' } }] });
   if (init?.method === 'HEAD') return new Response(null, { status: u.pathname.includes('/367520/') ? 404 : 200 });
   if (u.hostname === 'id.twitch.tv') return init.body.get('client_secret') === 'geheim' ? json({ access_token: `t${++state.passes}`, expires_in: 5000000 }) : json({ message: 'invalid client secret' }, 403);
   if (u.hostname === 'api.igdb.com') {

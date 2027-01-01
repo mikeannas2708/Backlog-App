@@ -116,14 +116,17 @@ export function makeSources({ igdb, itad, fetch = globalThis.fetch, cc = 'de', l
       return out;
     },
 
-    /** Der Preis im deutschen Nintendo eShop, aus der Suche der Nintendo-Seite. Nur bei gleichem Titel. */
+    /** Der Preis im deutschen Nintendo eShop. Gefunden wird das Spiel über die Suche der Nintendo-Seite, nur bei gleichem Titel. */
     async nintendoOffers(title, platform) {
       const plain = (s) => norm(s).replace(/ nintendo switch 2 edition$/, ''); const want = plain(title);
-      const d = await getJson(`https://searching.nintendo-europe.com/de/select?${new URLSearchParams({ q: title.replace(/[^\p{L}\p{N} ]/gu, ' '), fq: 'type:GAME AND system_type:nintendoswitch*', rows: '24', wt: 'json', fl: 'title,url,system_names_txt,price_regular_f,price_discounted_f,price_sorting_f' })}`, 'Nintendo');
-      const same = (d.response?.docs ?? []).filter((x) => plain(x.title ?? '') === want && (x.price_regular_f ?? x.price_sorting_f) > 0);
-      const hit = same.find((x) => x.system_names_txt?.includes(platform)); if (!hit) return [];
-      const initial = Math.round((hit.price_regular_f ?? hit.price_sorting_f) * 100); const final = hit.price_discounted_f ? Math.round(hit.price_discounted_f * 100) : initial;
-      return [{ shop: 'Nintendo eShop', url: new URL(hit.url, 'https://www.nintendo.com').href, currency: 'EUR', initial, final, discount: final < initial ? Math.round((1 - final / initial) * 100) : 0 }];
+      const d = await getJson(`https://searching.nintendo-europe.com/de/select?${new URLSearchParams({ q: title.replace(/[^\p{L}\p{N} ]/gu, ' '), fq: 'type:GAME AND system_type:nintendoswitch*', rows: '24', wt: 'json', fl: 'title,url,system_names_txt,nsuid_txt' })}`, 'Nintendo');
+      const hit = (d.response?.docs ?? []).find((x) => plain(x.title ?? '') === want && x.system_names_txt?.includes(platform));
+      // Die Suche nennt bei manchen Spielen den Preis samt Erweiterung oder nur den eines Upgrades. Nummern mit 7001 stehen für das Spiel selbst.
+      const id = hit?.nsuid_txt?.find((x) => x.startsWith('7001')); if (!id) return [];
+      const p = (await getJson(`https://api.ec.nintendo.com/v1/price?${new URLSearchParams({ country: cc.toUpperCase(), lang: 'de', ids: id })}`, 'Nintendo')).prices?.[0];
+      if (!p?.regular_price) return [];
+      const initial = Math.round(Number(p.regular_price.raw_value) * 100); const final = p.discount_price ? Math.round(Number(p.discount_price.raw_value) * 100) : initial;
+      return [{ shop: 'Nintendo eShop', url: new URL(hit.url, 'https://www.nintendo.com').href, currency: p.regular_price.currency, initial, final, discount: final < initial ? Math.round((1 - final / initial) * 100) : 0 }];
     },
 
     /** Bekannte Spiele, deren Name den Suchbegriff enthält, und dazu die Treffer der unscharfen Suche. */
