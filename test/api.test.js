@@ -295,7 +295,7 @@ test('Medaillen und Profil: Fortschritt kommt gesammelt, Freunde sehen dasselbe 
   const first = (await a('POST', '/achievements/sync', {})).body;
   assert.equal(first.more, false); assert.equal(first.updated.length, 4);
   assert.deepEqual(first.updated.find((x) => x.gameId === ra).achievements, { unlocked: 3, total: 3 });
-  assert.deepEqual((await a('POST', '/achievements/sync', {})).body, { updated: [], more: false });
+  assert.deepEqual((await a('POST', '/achievements/sync', {})).body, { updated: [], covers: [], more: false });
   const own = (await a('GET', '/profile')).body; const seen = (await b('GET', `/friends/${a.id}/entries`)).body;
   assert.deepEqual(seen, own); assert.equal(own.bio, 'Hallo!');
   assert.deepEqual(own.items.map((i) => i.entry.achievements).sort((x, y) => y.total - x.total)[1], { unlocked: 1, total: 2 });
@@ -325,7 +325,8 @@ test('PlayStation und Switch: Suche je Konsole, Zugang erneuern, Spieldaten', as
   const find = async (family, q) => (await c('GET', `/search/igdb?family=${family}&q=${encodeURIComponent(q)}`));
   const hits = (await find('switch', 'zel"; da')).body;
   assert.equal(state.passes, 2); assert.match(state.igdb, /^search "zel {3}da";/);
-  assert.deepEqual(hits.map((h) => [h.extId, h.platform]), [['7346-508', 'Nintendo Switch 2'], ['7346-130', 'Nintendo Switch']]);
+  assert.deepEqual(hits.map((h) => [h.extId, h.platform]), [['7346-508', 'Nintendo Switch 2']]);
+  assert.deepEqual(hits[0].platforms, [{ id: 508, name: 'Nintendo Switch 2' }, { id: 130, name: 'Nintendo Switch' }]);
   assert.match(hits[0].cover, /t_cover_small\/co3p2d\.jpg$/);
   assert.equal((await find('ps', 'chrono')).body[0].platform, 'PlayStation 4');
   assert.equal((await find('xbox', 'halo')).status, 400); assert.equal((await find('toString', 'halo')).status, 400);
@@ -336,8 +337,28 @@ test('PlayStation und Switch: Suche je Konsole, Zugang erneuern, Spieldaten', as
   assert.deepEqual(entry.tags, ['Abenteuer', 'Rollenspiel']);
   assert.equal((await c('GET', `/games/${one}/achievements`)).body.state, 'none');
   const ps = await add(c, { source: 'igdb', extId: '10-48', status: 'backlog' }); assert.equal((await c('GET', `/games/${ps}`)).body.game.descriptionSource, 'Wikipedia');
+  assert.equal((await c('PUT', `/entries/${one}/platform`, { platform: 130 })).status, 409);
+  await c('DELETE', `/entries/${two}`); await c('PATCH', `/entries/${one}`, { rating: 4.5, notes: 'Ostwind' });
+  assert.ok((await c('PUT', `/entries/${one}/platform`, { platform: 48 })).status >= 400);
+  assert.equal((await c('PUT', `/entries/${one}/platform`, { platform: 130 })).body.gameId, two);
+  const moved = (await c('GET', `/games/${two}`)).body;
+  assert.deepEqual([moved.game.platform, moved.game.platforms.length, moved.entry.rating, moved.entry.notes], ['Nintendo Switch', 2, 4.5, 'Ostwind']);
+  assert.equal((await c('GET', `/games/${one}`)).body.entry, null);
   for (const extId of ['7346-48', '7346', '7346-130;']) assert.ok((await c('POST', '/entries', { source: 'igdb', extId, status: 'backlog' })).status >= 400);
   for (const [access, text] of [[null, /noch nicht eingerichtet/], [{ id: 'x', secret: 'falsch' }, /nimmt den hinterlegten Zugang nicht an/]]) await assert.rejects(makeSources({ fetch: fakeFetch, igdb: access }).igdbSearch('zelda', 'switch'), text);
+});
+
+test('Hochkant-Cover: gleicher Name, ältestes Spiel, fehlende Steam-Cover', async () => {
+  await db.run('DELETE FROM app.attempts'); await db.run('UPDATE app.games SET cover_at = 0');
+  const c = await user(); const src = makeSources({ fetch: fakeFetch, igdb: { id: 'k', secret: 'geheim' } });
+  assert.match(await src.portrait('~Hack~ Chrono Trigger | クロノ', 'SNES/Super Famicom'), /t_cover_big_2x\/alt\.jpg$/);
+  assert.equal(await src.portrait('Chrono', 'Unbekannt'), null);
+  await c('POST', '/steam/import', { appids: [620, 367520], status: 'backlog' });
+  await db.run("UPDATE app.games SET cover = 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/367520/library_600x900.jpg' WHERE ext_id = '367520'");
+  await db.run('UPDATE app.games SET cover_at = 0');
+  const r = (await c('POST', '/achievements/sync')).body;
+  assert.equal(r.covers.length, 1); assert.match(r.covers[0].cover, /\/hk\.jpg$/); assert.equal(r.more, false);
+  assert.deepEqual((await c('POST', '/achievements/sync')).body.covers, []);
 });
 
 test('CSV-Titel zuordnen: genau, ähnlich, unbekannt', async () => {

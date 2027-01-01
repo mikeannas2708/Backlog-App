@@ -39,6 +39,7 @@ export async function fakeFetch(url, init) {
   if (u.pathname.includes('ICommunityService/GetApps')) {
     return json({ response: { apps: [...q].filter(([k]) => k.startsWith('appids')).map(([, id]) => ({ 224060: { appid: 224060, name: 'Deadpool', app_type: 1 }, 228980: { appid: 228980, name: 'Redistributables', app_type: 4 } })[id] ?? { appid: Number(id) }) } });
   }
+  if (init?.method === 'HEAD') return new Response(null, { status: u.pathname.includes('/367520/') ? 404 : 200 });
   if (u.hostname === 'id.twitch.tv') return init.body.get('client_secret') === 'geheim' ? json({ access_token: `t${++state.passes}`, expires_in: 5000000 }) : json({ message: 'invalid client secret' }, 403);
   if (u.hostname === 'api.igdb.com') {
     if (init.headers.Authorization === 'Bearer t1') return json({ message: 'Authorization Failure' }, 401);
@@ -47,6 +48,11 @@ export async function fakeFetch(url, init) {
         artworks: [{ id: 5, image_id: 'ar1' }], videos: [{ id: 1, name: 'Gameplay', video_id: 'aaaaaaaaaaa' }, { id: 2, name: 'Trailer', video_id: 'bbbbbbbbbbb' }], first_release_date: 1488499200,
         release_dates: [{ id: 1, date: 1488499200, platform: 130 }, { id: 2, date: 1749081600, platform: 508 }], involved_companies: [{ id: 1, developer: true, company: { id: 1, name: 'Nintendo EPD' } }, { id: 2, developer: false, company: { id: 2, name: 'Nintendo' } }] },
       { id: 9, name: 'Zelda DLC', platforms: [130], game_type: 1 }, { id: 10, name: 'Chrono Trigger', platforms: [48], summary: 'x' }];
+    if (init.body.includes('cover.width')) {
+      const pic = (image_id, width, height) => ({ image_id, width, height });
+      return json([{ name: 'Chrono Trigger', first_release_date: 900, cover: pic('neu', 600, 800) }, { name: 'Chrono Trigger', first_release_date: 100, cover: pic('alt', 600, 800) }, { name: 'Chrono Trigger', first_release_date: 50, cover: pic('quer', 800, 600) },
+        { name: 'Chrono Cross', first_release_date: 10, cover: pic('falsch', 600, 800) }, { name: 'HK', alternative_names: [{ name: 'Hollow Knight' }], cover: pic('hk', 600, 800) }]);
+    }
     const id = init.body.match(/where id = (\d+)/)?.[1];
     return json(games.filter((g) => (id ? g.id === Number(id) : g.platforms.some((p) => init.body.match(/platforms = \(([\d,]+)\)/)[1].split(',').includes(String(p))))));
   }

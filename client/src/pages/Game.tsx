@@ -21,6 +21,11 @@ export function GamePage() {
     catch (e) { setProblem((e as Error).message); return false; }
   };
   const add = async (status: Status) => { try { await api('POST', '/entries', { gameId: game.id, status }); await reload(); refresh(); } catch (e) { setProblem((e as Error).message); } };
+  const move = async (platform: number) => {
+    setProblem(null);
+    try { const { gameId } = await api<{ gameId: number }>('PUT', `/entries/${game.id}/platform`, { platform }); refresh(); say('Plattform geändert'); go(`/spiel/${gameId}`, { replace: true }); }
+    catch (e) { setProblem((e as Error).message); }
+  };
   const remove = async () => { try { await api('DELETE', `/entries/${game.id}`); refresh(); say(`${game.title} entfernt`); go('/'); } catch (e) { setDialog(null); setProblem((e as Error).message); } };
   const facts = [game.platform, game.developer, game.released].filter(Boolean);
   const text = entry?.description ?? game.description;
@@ -35,6 +40,7 @@ export function GamePage() {
       <ErrorNote text={problem} />
       {entry ? <div className="panel">
         <label className="inline">Liste<select value={entry.status} onChange={(e) => patch({ status: e.target.value as Status })}>{Object.entries(STATUS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+        {game.platforms.length > 1 && <label className="inline">Plattform<select value={game.platforms.find((p) => p.name === game.platform)?.id} onChange={(e) => move(Number(e.target.value))}>{game.platforms.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
         {entry.status !== 'wishlist' && <StarInput value={entry.rating} onChange={(rating) => patch({ rating })} />}
         {entry.status !== 'wishlist' && <button className="fav" aria-pressed={entry.favorite} onClick={() => patch({ favorite: !entry.favorite })}><Heart size={18} />Lieblingsspiel</button>}
         {entry.finishedAt && <span className="muted">Durchgespielt am {day(entry.finishedAt)}</span>}

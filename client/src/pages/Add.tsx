@@ -22,6 +22,7 @@ export function AddPage() {
     : source === 'ra' && con ? `/search/ra?console=${con}&q=${encodeURIComponent(term)}` : null;
   const hits = useLoad<SearchHit[]>(path);
 
+  const [chosen, setChosen] = useState<Record<string, number>>({});
   const add = async (body: object, key: string) => {
     setBusy(key); setError(null);
     try {
@@ -29,6 +30,8 @@ export function AddPage() {
       refresh(); say(`Hinzugefügt: ${STATUS[status]}`); go(`/spiel/${gameId}`);
     } catch (e) { setError((e as Error).message); setBusy(null); }
   };
+
+  const platformOf = (h: SearchHit) => chosen[h.extId] ?? Number(h.extId.split('-')[1]);
 
   return <div className="narrow">
     <h1>Spiel hinzufügen</h1>
@@ -47,8 +50,10 @@ export function AddPage() {
           {path && !hits.data && !hits.error && <Loading what="Sucht" />}
           {hits.data?.length === 0 && path && <p className="muted">Nichts gefunden. Du kannst das Spiel auch <button className="link" onClick={() => setSource('manual')}>selbst eintragen</button>.</p>}
           <ul className="rows">{hits.data?.map((h) => <li key={h.extId}>
-            {h.cover ? <img src={h.cover} alt="" className={`thumb ${h.source}`} loading="lazy" /> : <span className={`thumb ${h.source}`} />}<div className="grow"><strong>{h.title}</strong><span className="muted">{h.platform}</span></div>
-            <button disabled={!!busy} onClick={() => add({ source: h.source, extId: h.extId }, h.extId)} aria-label={`${h.title} für ${h.platform} hinzufügen`}>{busy === h.extId ? 'Lädt …' : 'Hinzufügen'}</button>
+            {h.cover ? <img src={h.cover} alt="" className={`thumb ${h.source}`} loading="lazy" /> : <span className={`thumb ${h.source}`} />}<div className="grow"><strong>{h.title}</strong>{h.platforms && h.platforms.length > 1
+              ? <select className="platform" aria-label={`Plattform für ${h.title}`} value={platformOf(h)} onChange={(e) => setChosen({ ...chosen, [h.extId]: Number(e.target.value) })}>{h.platforms.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+              : <span className="muted">{h.platform}</span>}</div>
+            <button disabled={!!busy} onClick={() => add({ source: h.source, extId: h.platforms ? `${h.extId.split('-')[0]}-${platformOf(h)}` : h.extId }, h.extId)} aria-label={`${h.title} hinzufügen`}>{busy === h.extId ? 'Lädt …' : 'Hinzufügen'}</button>
           </li>)}</ul>
           {(source === 'ps' || source === 'switch') && <p className="hint"><span>Spieldaten und Cover stammen von <a href="https://www.igdb.com/" target="_blank" rel="noreferrer">IGDB</a>.</span></p>}
         </>}

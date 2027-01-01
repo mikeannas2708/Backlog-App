@@ -110,7 +110,7 @@ function EditProfile({ data, close, saved }: { data: ProfileData; close: () => v
 export function ProfilePage() {
   const { refresh, say } = useApp(); const [edit, setEdit] = useState(false);
   const { data, error, reload, setData } = useLoad<ProfileData>('/profile');
-  useProgressSync(!!data, (byGame) => setData((d) => ({ ...d, items: d.items.map((i) => (byGame.has(i.game.id) ? { ...i, entry: { ...i.entry, achievements: byGame.get(i.game.id)! } } : i)) })));
+  useProgressSync(!!data, (renew) => setData((d) => ({ ...d, items: d.items.map(renew) })));
   if (!data) return error ? <ErrorNote text={error} retry={reload} /> : <Loading />;
   return <><Profile data={data} actions={<><button onClick={() => setEdit(true)}><Pencil size={16} />Profil bearbeiten</button><Link className="button account-button" to="/einstellungen"><Settings size={16} />Konto</Link></>} />
     <p className="muted">So sehen Freunde dein Profil. Welche Listen du teilst, stellst du unter <Link to="/freunde">Freunde</Link> ein.</p>

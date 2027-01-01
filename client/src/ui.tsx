@@ -3,14 +3,12 @@ import { Link } from 'react-router-dom';
 import { X } from 'lucide-react';
 import { decimal, euro, type Game, type Price } from './api';
 
-export function Cover({ game, eager }: { game: Pick<Game, 'title' | 'cover' | 'header' | 'source'>; eager?: boolean }) {
-  const urls = [game.cover, game.header].filter((u): u is string => !!u);
-  const [i, setI] = useState(0); const [tall, setTall] = useState<boolean | null>(null);
-  useEffect(() => { setI(0); setTall(null); }, [game.cover, game.header]);
+/** Immer hochkant und randlos. Von breiten Bildern ist die Mitte zu sehen. */
+export function Cover({ game, eager }: { game: Pick<Game, 'title' | 'cover' | 'header'>; eager?: boolean }) {
+  const urls = [game.cover, game.header].filter((u): u is string => !!u); const [i, setI] = useState(0);
+  useEffect(() => setI(0), [game.cover, game.header]);
   if (!urls[i]) return <div className="cover cover-blank"><span>{game.title}</span></div>;
-  // Hochkant füllt das Bild den Rahmen. Breite und quadratische Bilder bleiben ganz zu sehen, der Rest wird mit ihrer eigenen, weichgezeichneten Kopie gefüllt.
-  const fits = tall ?? (['steam', 'igdb'].includes(game.source) && i === 0);
-  return <div className="cover">{!fits && <img className="cover-back" src={urls[i]} alt="" aria-hidden="true" loading={eager ? 'eager' : 'lazy'} />}<img className={fits ? '' : 'contain'} onLoad={(e) => setTall(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight < 0.85)} src={urls[i]} alt="" loading={eager ? 'eager' : 'lazy'} onError={() => { setTall(null); setI(i + 1); }} /></div>;
+  return <div className="cover"><img src={urls[i]} alt="" loading={eager ? 'eager' : 'lazy'} onError={() => setI(i + 1)} /></div>;
 }
 
 const STAR = 'M12 2.300l2.950 6.200 6.800.870-5 4.700 1.300 6.730L12 17.500 5.950 20.800l1.300-6.730-5-4.700 6.800-.870z';

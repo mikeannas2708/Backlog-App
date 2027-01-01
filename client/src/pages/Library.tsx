@@ -85,7 +85,7 @@ export function GameList({ items, tabs = TABS, base = true, from, onChange }: { 
 
 export function LibraryPage() {
   const { data, error, reload, setData } = useLoad<Item[]>('/entries'); const { refresh, say } = useApp();
-  useProgressSync(!!data, (byGame) => setData((d) => d.map((i) => (byGame.has(i.game.id) ? { ...i, entry: { ...i.entry, achievements: byGame.get(i.game.id)! } } : i))));
+  useProgressSync(!!data, (renew) => setData((d) => d.map(renew)));
   const change = async ({ game }: Item, c: Change) => {
     try {
       const entry = await api<Entry>('PATCH', `/entries/${game.id}`, c);

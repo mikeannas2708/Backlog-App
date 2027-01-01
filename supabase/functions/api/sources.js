@@ -22,8 +22,14 @@ const GENRE_TAGS = new Map(Object.entries({
 }));
 
 /** IGDB nennt Plattformen nur als Nummern. Gesucht wird immer in einer Familie. */
-const PLATFORMS = new Map([[167, 'PlayStation 5'], [48, 'PlayStation 4'], [9, 'PlayStation 3'], [46, 'PlayStation Vita'], [508, 'Nintendo Switch 2'], [130, 'Nintendo Switch']]);
+export const PLATFORMS = new Map([[167, 'PlayStation 5'], [48, 'PlayStation 4'], [9, 'PlayStation 3'], [46, 'PlayStation Vita'], [508, 'Nintendo Switch 2'], [130, 'Nintendo Switch'],
+  [169, 'Xbox Series X|S'], [49, 'Xbox One'], [12, 'Xbox 360'], [6, 'PC']]);
 export const FAMILIES = { ps: [167, 48, 9, 46], switch: [508, 130] };
+/** Konsolen von RetroAchievements und ihre Nummern bei IGDB. Fehlt eine, sucht die App über alle Plattformen. */
+const RETRO = {
+  'Genesis/Mega Drive': [29], 'Nintendo 64': [4], 'SNES/Super Famicom': [19, 58], 'NES/Famicom': [18, 99], 'Game Boy': [33], 'Game Boy Color': [22], 'Game Boy Advance': [24], 'Nintendo DS': [20],
+  GameCube: [21], Wii: [5], PlayStation: [7], 'PlayStation 2': [8], 'PlayStation Portable': [38], 'Master System': [64], 'Game Gear': [35], 'Sega CD': [78], '32X': [30], Saturn: [32], Dreamcast: [23], Arcade: [52], 'PC Engine/TurboGrafx-16': [86], 'Virtual Boy': [87],
+};
 /** Hauptspiele, Sammlungen, eigenständige Erweiterungen, Remakes, Remaster, erweiterte Ausgaben und Portierungen, aber keine DLCs, Mods und Updates. */
 const GAME_TYPES = [0, 3, 4, 8, 9, 10, 11];
 const IGDB_GENRES = {
@@ -31,6 +37,8 @@ const IGDB_GENRES = {
   Simulator: 'Simulationen', Racing: 'Rennspiele', Sport: 'Sport', Fighting: 'Kampfspiel', Platform: 'Jump \'n\' Run', Music: 'Musik', "Hack and slash/Beat 'em up": "Hack and Slay", 'Card & Board Game': 'Karten- und Brettspiel', 'Visual Novel': 'Visual Novel', 'Quiz/Trivia': 'Quiz',
 };
 const igdbImage = (x, size) => (/^\w+$/.test(x?.image_id ?? '') ? `https://images.igdb.com/igdb/image/upload/t_${size}/${x.image_id}.jpg` : null);
+
+export const platformList = (ids) => [...PLATFORMS].filter(([id]) => ids.includes(id)).map(([id, name]) => ({ id, name }));
 
 export function makeSources({ igdb, fetch = globalThis.fetch, cc = 'de', lang = 'german' } = {}) {
   async function getJson(url, label) {
@@ -76,14 +84,34 @@ export function makeSources({ igdb, fetch = globalThis.fetch, cc = 'de', lang = 
   return {
     hasIgdb: !!igdb,
 
-    /** Ein Treffer je Spiel und Konsole, weil man ein Spiel auf einer bestimmten Konsole besitzt. */
+    /** Jedes Spiel einmal, mit allen Plattformen zur Auswahl. Vorgeschlagen wird die neueste der gesuchten Familie. */
     async igdbSearch(term, family) {
       const ids = FAMILIES[family]; const clean = term.replace(/["\\;]/g, ' ').trim();
       if (!clean) return [];
       const d = await askIgdb(`search "${clean}"; fields name,cover.image_id,platforms,game_type; where platforms = (${ids}) & version_parent = null; limit 50;`);
-      return d.filter((g) => GAME_TYPES.includes(g.game_type ?? 0)).flatMap((g) => ids.filter((p) => g.platforms?.includes(p)).map((p) => ({
-        source: 'igdb', extId: `${g.id}-${p}`, title: g.name, cover: igdbImage(g.cover, 'cover_small'), platform: PLATFORMS.get(p),
-      }))).slice(0, 40);
+      return d.filter((g) => GAME_TYPES.includes(g.game_type ?? 0)).map((g) => {
+        const p = ids.find((x) => g.platforms.includes(x));
+        return { source: 'igdb', extId: `${g.id}-${p}`, title: g.name, cover: igdbImage(g.cover, 'cover_small'), platform: PLATFORMS.get(p), platforms: platformList(g.platforms) };
+      }).slice(0, 40);
+    },
+
+    /** Ein Hochkant-Cover zu einem Titel. Nur bei gleichem Namen, sonst lieber keins als ein falsches. */
+    async portrait(title, platform) {
+      const clean = title.replace(/~[^~]*~/g, '').replace(/\[[^\]]*\]/g, '').split('|')[0].trim().replace(/^(.+?), (The|A|An)\b/, '$2 $1');
+      const want = norm(clean); const ids = RETRO[platform];
+      const find = async (where) => {
+        const d = await askIgdb(`search "${clean.replace(/["\\;]/g, ' ')}"; fields name,alternative_names.name,first_release_date,cover.image_id,cover.width,cover.height; where cover != null${where}; limit 50;`);
+        return d.filter((g) => g.cover?.height > g.cover?.width && [g.name, ...(g.alternative_names ?? []).map((a) => a.name)].some((n) => norm(n ?? '') === want))
+          .sort((a, b) => (norm(b.name) === want) - (norm(a.name) === want) || (a.first_release_date ?? Infinity) - (b.first_release_date ?? Infinity))[0];
+      };
+      const hit = (ids && await find(` & platforms = (${ids})`)) || await find('');
+      return hit ? igdbImage(hit.cover, 'cover_big_2x') : null;
+    },
+
+    /** Ob es ein Bild gibt. Ältere Spiele haben bei Steam oft kein Hochkant-Cover. */
+    async imageExists(url) {
+      try { const res = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(8000) }); if (res.status < 500) return res.ok; } catch { /* siehe unten */ }
+      throw new SourceError('Steam ist gerade nicht erreichbar.');
     },
 
     async igdbGame(extId) {
@@ -94,6 +122,7 @@ export function makeSources({ igdb, fetch = globalThis.fetch, cc = 'de', lang = 
       const date = dates.length ? Math.min(...dates) : g.first_release_date;
       const videos = (g.videos ?? []).filter((v) => /^[\w-]{11}$/.test(v.video_id ?? '')); const video = videos.find((v) => /trailer/i.test(v.name ?? '')) ?? videos[0];
       return {
+        platforms: [...PLATFORMS.keys()].filter((p) => g.platforms.includes(p)),
         title: g.name, cover: igdbImage(g.cover, 'cover_big_2x'), header: igdbImage(g.artworks?.[0] ?? g.screenshots?.[0], '720p'),
         description: g.summary?.trim() || null, description_source: g.summary ? 'IGDB' : null,
         genres: (g.genres ?? []).map((x) => IGDB_GENRES[x.name] ?? x.name),

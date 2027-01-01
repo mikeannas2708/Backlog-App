@@ -2,11 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 export type Status = 'backlog' | 'playing' | 'done' | 'dropped' | 'wishlist';
 export type Price = { free?: true; currency: string; initial: number; final: number; discount: number };
+export type Platform = { id: number; name: string };
 export type Game = {
   id: number; source: 'steam' | 'ra' | 'igdb' | 'manual'; extId: string; title: string; cover: string | null; header: string | null;
   description: string | null; descriptionSource: string | null; genres: string[];
   trailer: { youtube?: string; hls?: string; mp4?: string; poster?: string; name?: string } | null;
-  platform: string | null; developer: string | null; released: string | null; price: Price | null; storeUrl: string | null; editable?: boolean;
+  platform: string | null; platforms: Platform[]; developer: string | null; released: string | null; price: Price | null; storeUrl: string | null; editable?: boolean;
 };
 export type Guide = { title: string; url: string; site?: string; missable?: boolean };
 export type Progress = { unlocked: number; total: number };
@@ -15,7 +16,7 @@ export type Entry = {
   notes: string; guides: Guide[]; trailerUrl: string | null; trailerId: string | null; description: string | null;
 };
 export type Item = { game: Game; entry: Entry };
-export type SearchHit = { source: 'steam' | 'ra' | 'igdb'; extId: string; title: string; cover: string | null; platform: string };
+export type SearchHit = { source: 'steam' | 'ra' | 'igdb'; extId: string; title: string; cover: string | null; platform: string; platforms?: Platform[] };
 export type Achievement = {
   id: string; title: string; desc: string; icon: string | null; hidden: boolean; percent: number | null; points?: number;
   unlocked: boolean | null; unlockedAt: number | null; missable: { official: boolean; mine: boolean; friends: string[] };
@@ -74,15 +75,19 @@ export const perfect = (e: Pick<Entry, 'achievements'> | null) => !!e?.achieveme
 
 let synced = '';
 /** Holt einmal pro Besuch den Achievement-Fortschritt nach, in kleinen Schritten, damit Steam nicht bremst. */
-export function useProgressSync(ready: boolean, apply: (byGame: Map<number, Progress | null>) => void) {
+export function useProgressSync(ready: boolean, apply: (renew: (item: Item) => Item) => void) {
   const latest = useRef(apply); latest.current = apply;
   useEffect(() => {
     if (!ready || synced === session.get()) return;
     const mine = synced = session.get(); let stop = false;
     (async () => {
       for (let i = 0; i < 20 && !stop; i++) {
-        const { updated, more } = await api<{ updated: { gameId: number; achievements: Progress | null }[]; more: boolean }>('POST', '/achievements/sync', {});
-        if (!stop && updated.length) latest.current(new Map(updated.map((u) => [u.gameId, u.achievements])));
+        const { updated, covers, more } = await api<{ updated: { gameId: number; achievements: Progress | null }[]; covers: { gameId: number; cover: string }[]; more: boolean }>('POST', '/achievements/sync', {});
+        const progress = new Map(updated.map((u) => [u.gameId, u.achievements])); const pictures = new Map(covers.map((c) => [c.gameId, c.cover]));
+        if (!stop && (progress.size || pictures.size)) latest.current(({ game, entry }) => ({
+          game: pictures.has(game.id) ? { ...game, cover: pictures.get(game.id)! } : game,
+          entry: progress.has(game.id) ? { ...entry, achievements: progress.get(game.id)! } : entry,
+        }));
         if (!more) return;
         await new Promise((r) => { setTimeout(r, 1000); });
       }

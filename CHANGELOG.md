@@ -2,9 +2,14 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.18.0 (2027-01-01)
+
+- Neu: Ist ein Spiel auf mehreren Plattformen erschienen, wählst du deine beim Hinzufügen aus. Auf der Spielseite kannst du sie später noch ändern.
+- Besser: Alle Cover sind jetzt hochkant und füllen den Rahmen. Für Retrospiele und ältere Steam-Spiele sucht die App ein passendes Hochkant-Cover.
+
 ## 1.17.0 (2027-01-01)
 
-- Neu: Unter „Hinzufügen“ findest du jetzt auch Spiele für PlayStation 5, 4, 3 und Vita sowie für Nintendo Switch und Switch 2, mit Cover, Beschreibung und Trailer. Die beiden Reiter erscheinen, sobald der Zugang zur Spieledatenbank eingerichtet ist.
+- Neu: Unter „Hinzufügen“ findest du jetzt auch Spiele für PlayStation 5, 4, 3 und Vita sowie für Nintendo Switch und Switch 2, mit Cover, Beschreibung und Trailer.
 
 ## 1.16.2 (2027-01-01)
 

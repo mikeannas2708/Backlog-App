@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import express from 'express';
 import { checkPassword, hashPassword, hashRecoveryCode, makeLimiter, makeSessions, makeVault, newRecoveryCode } from './auth.js';
 import { guideLinks } from './guides.js';
-import { FAMILIES, SourceError } from './sources.js';
+import { FAMILIES, platformList, SourceError } from './sources.js';
 
 const HOUR = 3600e3;
 const STATUSES = ['backlog', 'playing', 'done', 'dropped', 'wishlist'];
@@ -295,7 +295,7 @@ export function createApp({ db, sources, config }) {
   const gameJson = (g) => ({
     id: g.id, source: g.source, extId: g.ext_id, title: g.title, cover: g.cover, header: g.header,
     description: g.description, descriptionSource: g.description_source, genres: JSON.parse(g.genres),
-    trailer: g.trailer ? JSON.parse(g.trailer) : null, platform: g.platform, developer: g.developer, released: g.released,
+    trailer: g.trailer ? JSON.parse(g.trailer) : null, platform: g.platform, platforms: g.platforms ? platformList(JSON.parse(g.platforms)) : [], developer: g.developer, released: g.released,
     price: g.price ? JSON.parse(g.price) : null,
     storeUrl: g.source === 'steam' ? `https://store.steampowered.com/app/${g.ext_id}/` : null,
   });
@@ -327,8 +327,8 @@ export function createApp({ db, sources, config }) {
     });
   };
 
-  const META = ['title', 'cover', 'header', 'description', 'description_source', 'genres', 'trailer', 'platform', 'developer', 'released', 'guide_url', 'price'];
-  const metaValues = (m) => META.map((k) => (k === 'genres' ? JSON.stringify(m.genres ?? []) : ['trailer', 'price'].includes(k) ? (m[k] ? JSON.stringify(m[k]) : null) : m[k] ?? null));
+  const META = ['title', 'cover', 'header', 'description', 'description_source', 'genres', 'trailer', 'platform', 'developer', 'released', 'guide_url', 'price', 'platforms'];
+  const metaValues = (m) => META.map((k) => (k === 'genres' ? JSON.stringify(m.genres ?? []) : ['trailer', 'price', 'platforms'].includes(k) ? (m[k] ? JSON.stringify(m[k]) : null) : m[k] ?? null));
   const insertGame = async (source, extId, m, ownerId = null) => {
     await db.run(`INSERT INTO app.games (source, ext_id, owner_id, meta_at, price_at, ${META.join(',')}) VALUES (?,?,?,?,?,${META.map(() => '?').join(',')})
             ON CONFLICT (source, ext_id) DO NOTHING`, source, extId, ownerId, Date.now(), Date.now(), ...metaValues(m));
@@ -339,12 +339,21 @@ export function createApp({ db, sources, config }) {
     gameId, JSON.stringify(items), Date.now());
   const raKey = (u) => vault.open(u.ra_key);
 
+  /** Sucht ein Hochkant-Cover, wo Steam keins hat oder RetroAchievements nur die Packung im Querformat zeigt. Einmal je Spiel. */
+  const findPortrait = async (g) => {
+    let cover = g.cover;
+    if (sources.hasIgdb && !(g.source === 'steam' && cover && await sources.imageExists(cover))) cover = await sources.portrait(g.title, g.platform) ?? cover;
+    await db.run('UPDATE app.games SET cover = ?, cover_at = ? WHERE id = ?', cover, sources.hasIgdb ? Date.now() : 0, g.id);
+    return { ...g, cover };
+  };
+  const withPortrait = (g) => findPortrait(g).catch((e) => { console.error('Cover:', e.message); return g; });
+
   const ensureGame = async (user, body) => {
     const extId = String(body.extId ?? '');
     if (!['steam', 'ra', 'igdb'].includes(body.source) || !(body.source === 'igdb' ? /^\d{1,9}-\d{1,4}$/ : /^\d{1,10}$/).test(extId)) fail(400, 'Dieses Spiel ist ungültig.');
     const known = await db.get('SELECT * FROM app.games WHERE source = ? AND ext_id = ?', body.source, extId);
     if (known) return known;
-    if (body.source === 'steam') return insertGame('steam', extId, await sources.steamGame(extId));
+    if (body.source === 'steam') return withPortrait(await insertGame('steam', extId, await sources.steamGame(extId)));
     if (body.source === 'igdb') {
       const m = await sources.igdbGame(extId);
       try { const text = await sources.wikipedia(m.title); if (text) Object.assign(m, { description: text, description_source: 'Wikipedia' }); } catch { /* dann bleibt die englische */ }
@@ -356,7 +365,7 @@ export function createApp({ db, sources, config }) {
     catch { /* Beschreibung kann von Hand ergänzt werden */ }
     const g = await insertGame('ra', extId, game);
     await storeAchievements(g.id, achievements);
-    return g;
+    return withPortrait(g);
   };
 
   async function refreshPrices(games, maxAge = 6 * HOUR) {
@@ -497,6 +506,8 @@ export function createApp({ db, sources, config }) {
         m.cover = g.cover ?? m.cover;
         await db.run(`UPDATE app.games SET meta_at = ?, price_at = ?, ${META.map((k) => `${k} = ?`).join(',')} WHERE id = ?`, Date.now(), Date.now(), ...metaValues(m), g.id);
       } catch { /* die gespeicherten Daten reichen */ }
+    } else if (g.source === 'igdb' && !g.platforms) {
+      try { await db.run('UPDATE app.games SET platforms = ? WHERE id = ?', JSON.stringify((await sources.igdbGame(g.ext_id)).platforms), g.id); } catch { /* dann ohne Auswahl */ }
     } else await refreshPrices([g]);
     g = await db.get('SELECT * FROM app.games WHERE id = ?', g.id);
     const friends = await friendsWith(req.user.id, g.id);
@@ -545,6 +556,19 @@ export function createApp({ db, sources, config }) {
     if (set.rating && set.rating !== e.rating) await note(req.user.id, e.game_id, 'rating');
     res.json(entryJson(await entryOf(req.user.id, e.game_id)));
   });
+  /** Dasselbe Spiel auf einer anderen Plattform. Bewertung, Notizen und alles andere ziehen mit um. */
+  api.put('/entries/:gameId/platform', async (req, res) => {
+    const g = await gameFor(req.user, req.params.gameId); const platform = intId(req.body?.platform);
+    const e = await entryOf(req.user.id, g.id) ?? fail(404, 'Dieses Spiel steht nicht in deiner Sammlung.');
+    if (g.source !== 'igdb') fail(400, 'Bei diesem Spiel lässt sich die Plattform nicht wechseln.');
+    const to = await ensureGame(req.user, { source: 'igdb', extId: `${g.ext_id.split('-')[0]}-${platform}` });
+    if (to.id !== g.id) {
+      if (await entryOf(req.user.id, to.id)) fail(409, `Die Fassung für ${to.platform} steht schon in deiner Sammlung.`);
+      await db.run('UPDATE app.entries SET game_id = ? WHERE id = ?', to.id, e.id);
+      await db.run('UPDATE app.activity SET game_id = ? WHERE user_id = ? AND game_id = ?', to.id, req.user.id, g.id);
+    }
+    res.json({ gameId: to.id });
+  });
   api.delete('/entries/:gameId', async (req, res) => {
     const id = intId(req.params.gameId);
     await db.run('DELETE FROM app.entries WHERE user_id = ? AND game_id = ?', req.user.id, id);
@@ -584,7 +608,19 @@ export function createApp({ db, sources, config }) {
         else await db.run('UPDATE app.entries SET ach_at = ? WHERE user_id = ? AND game_id = ?', now, u.id, g.game_id);
       } catch (e) { broken = true; console.error('Steam, Übersicht:', e.message); }
     }));
-    res.json({ updated: done, more: !broken && steam.length > batch.length });
+    // Fehlende Hochkant-Cover: Steam zu fragen geht schnell, die Spieledatenbank erlaubt nur wenige Anfragen pro Sekunde.
+    const covers = []; let open = false;
+    if (sources.hasIgdb) {
+      const bare = await db.all("SELECT g.* FROM app.entries e JOIN app.games g ON g.id = e.game_id WHERE e.user_id = ? AND g.source IN ('steam', 'ra') AND g.cover_at = 0 ORDER BY g.source, e.id DESC LIMIT 41", u.id);
+      try {
+        const known = bare.slice(0, 40); const good = await Promise.all(known.map((g) => g.source === 'steam' && sources.imageExists(g.cover)));
+        const fine = known.filter((_, i) => good[i]).map((g) => g.id); const search = known.filter((_, i) => !good[i]);
+        if (fine.length) await db.run('UPDATE app.games SET cover_at = ? WHERE id IN (SELECT jsonb_array_elements_text(?::text::jsonb)::int)', now, JSON.stringify(fine));
+        for (const g of search.slice(0, 5)) { const { cover } = await findPortrait(g); if (cover !== g.cover) covers.push({ gameId: g.id, cover }); }
+        open = bare.length > 40 || search.length > 5;
+      } catch (e) { console.error('Cover:', e.message); }
+    }
+    res.json({ updated: done, covers, more: (!broken && steam.length > batch.length) || open });
   });
   /** Mit ?von=ID kommt der Fortschritt eines Freundes, sofern er das Spiel in einer geteilten Liste führt. */
   api.get('/games/:id/achievements', async (req, res) => {
