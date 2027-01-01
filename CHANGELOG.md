@@ -2,6 +2,13 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.32.0 (2027-01-01)
+
+- Neu: Drei Designs in Pixel-Optik mit eigener Schrift, eckigen Rahmen und bewegten Figuren: Pixel-Abenteuer, Pixel-Lagerfeuer und Pixel-Verlies.
+- Animegirl ist komplett neu gezeichnet. Die Gamerin blinzelt jetzt und sitzt vor einem See mit Kirschbäumen, Tor und Vulkan, bei Tag und bei Nacht.
+- Galaxy zeigt einen leuchtenden Nebel, einen Planeten mit Ringen und ab und zu eine Sternschnuppe.
+- In allen Designs mit Hintergrundbild stehen Texte und Spiele auf eigenen Flächen und bleiben gut lesbar. Die Bibliothek begrüßt dich dort mit einem Banner.
+
 ## 1.31.0 (2027-01-01)
 
 - Neu: Im Konto wählst du unter „Design“ das Aussehen der App. Es gibt Hell, Dunkel, Ozean, Wald, Abendrot, Handheld und Neon.

@@ -1,4 +1,5 @@
 import '@fontsource-variable/archivo/wdth.css';
+import '@fontsource/jersey-20';
 import './style.css';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -17,7 +18,7 @@ import { SettingsPage } from './pages/Settings';
 import { finishSteam } from './steam';
 import { NewsPage } from './pages/News';
 import { current, hasNews, markSeen } from './changelog';
-import { applyDesign, Girl, isAnime, Scene, useDesign } from './design';
+import { applyDesign, Girl, GREETING, isAnime, Pixels, Planet, Scene, useDesign } from './design';
 import { Dialog, ErrorNote, Loading } from './ui';
 
 type Ctx = { me: Me; refresh: () => Promise<void>; signOut: () => void; showCode: (code: string) => void; say: (text: string) => void };
@@ -64,7 +65,7 @@ function Shell({ news, closeNews, code, closeCode }: { news: boolean; closeNews:
         <NavLink to="/einstellungen" className="nav-account"><Settings size={20} /><span>Konto</span></NavLink>
       </nav>
     </div></header>
-    <main>{pathname === '/' && isAnime(design) && <div className="hero"><p><strong>Hallo {me.username}!</strong><span>Was spielen wir heute?</span></p><Girl className="hero-girl" /></div>}{news && <p className="news closable"><span>Version {current} ist da.</span><Link to="/neuigkeiten">Was ist neu?</Link><button className="icon" aria-label="Hinweis auf neue Version schließen" title="Hinweis schließen" onClick={closeNews}><X size={18} /></button></p>}
+    <main>{pathname === '/' && GREETING[design] && <div className="hero">{design.startsWith('pixel') && <Pixels design={design} />}<p><strong>Hallo {me.username}!</strong><span>{GREETING[design]}</span></p>{isAnime(design) && <Girl className="hero-girl" />}{design === 'galaxy' && <Planet className="hero-planet" />}</div>}{news && <p className="news closable"><span>Version {current} ist da.</span><Link to="/neuigkeiten">Was ist neu?</Link><button className="icon" aria-label="Hinweis auf neue Version schließen" title="Hinweis schließen" onClick={closeNews}><X size={18} /></button></p>}
       {hint && !me.hasRecovery && !code && <p className="news closable"><span>Du hast noch keinen Notfallcode, falls du dein Passwort vergisst.</span><Link to="/einstellungen">Im Konto erstellen</Link><button className="icon" aria-label="Hinweis schließen" title="Hinweis schließen" onClick={closeHint}><X size={18} /></button></p>}<Outlet /></main>
     {code && <Dialog title="Dein Notfallcode" onClose={closeCode}>
       <p>Damit kannst du dein Passwort zurücksetzen, falls du es vergisst. Speichere ihn jetzt an einem sicheren Ort, denn er wird nur dieses eine Mal angezeigt.</p>

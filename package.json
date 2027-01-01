@@ -1,6 +1,6 @@
 {
   "name": "speicherstand",
-  "version": "1.31.0",
+  "version": "1.32.0",
   "private": true,
   "type": "module",
   "description": "Videospiel-Backlog mit Bewertungen, Achievements, Freunden und Wishlist",
@@ -14,6 +14,7 @@
     "test": "node --test test/*.test.js"
   },
   "dependencies": {
+    "@fontsource/jersey-20": "^6.0.1",
     "express": "^5.3.0",
     "postgres": "^4.4.0"
   },
