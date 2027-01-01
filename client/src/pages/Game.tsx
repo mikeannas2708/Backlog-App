@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ExternalLink, Send, TriangleAlert, X } from 'lucide-react';
 import { api, day, decimal, STATUS, useLoad, type Achievement, type Entry, type Game, type Guide, type Person, type Status } from '../api';
@@ -107,8 +107,28 @@ const isMiss = (a: Achievement) => a.missable.official || a.missable.mine || a.m
 function Achievements({ game, friends }: { game: Game; friends: Person[] }) {
   const [params, setParams] = useSearchParams();
   const friend = friends.find((f) => String(f.id) === params.get('von'));
-  const show = (id?: number) => setParams(id ? { von: String(id) } : {}, { replace: true });
-  const { data, error, reload, setData } = useLoad<AchData>(`/games/${game.id}/achievements${friend ? `?von=${friend.id}` : ''}`);
+  const show = (id?: number) => { grab(); setParams(id ? { von: String(id) } : {}, { replace: true }); };
+  const key = friend?.id ?? 0;
+  const { data: fresh, error, reload, setData } = useLoad<AchData>(`/games/${game.id}/achievements${friend ? `?von=${friend.id}` : ''}`);
+  // Beim Wechseln bleibt die bisherige Liste stehen, bis die neue da ist. Sonst würde die Seite kurz und nach oben springen.
+  const seen = useRef(new Map<number, { key: number; who?: Person; data: AchData }>()); const last = useRef(0);
+  if (fresh) seen.current.set(key, { key, who: friend, data: fresh });
+  const view = seen.current.get(key) ?? (error ? undefined : seen.current.get(last.current));
+  const waiting = !!view && view.key !== key;
+  useEffect(() => { if (!waiting && view) last.current = view.key; });
+
+  // Auch wenn darüber eine Zeile dazukommt, soll dasselbe Achievement an derselben Stelle bleiben.
+  const head = useRef<HTMLDivElement>(null); const list = useRef<HTMLUListElement>(null); const anchor = useRef<{ id: string; index: number; top: number } | null>(null);
+  const grab = () => {
+    const edge = head.current?.getBoundingClientRect().bottom ?? 0; const rows = [...list.current?.children ?? []] as HTMLElement[];
+    const index = rows.findIndex((li) => li.getBoundingClientRect().bottom > edge);
+    anchor.current = index >= 0 && rows[0].getBoundingClientRect().top < edge ? { id: rows[index].dataset.id!, index, top: rows[index].getBoundingClientRect().top } : null;
+  };
+  useEffect(() => { if (!waiting) return; addEventListener('scroll', grab, { passive: true }); return () => removeEventListener('scroll', grab); }, [waiting]);
+  useLayoutEffect(() => {
+    const a = anchor.current; const row = a && list.current?.children[a.index] as HTMLElement | undefined;
+    if (a && !waiting) { if (row?.dataset.id === a.id) scrollBy({ top: row.getBoundingClientRect().top - a.top, behavior: 'instant' }); anchor.current = null; }
+  }, [view?.key, waiting]);
   const { say } = useApp();
   const [picked, setFilter] = useState<'all' | 'open' | 'miss'>('all'); const [reveal, setReveal] = useState<Set<string>>(new Set());
   const toggle = async (a: Achievement) => {
@@ -118,19 +138,20 @@ function Achievements({ game, friends }: { game: Game; friends: Person[] }) {
     try { await api('PUT', `/games/${game.id}/missable`, { achievementId: a.id, on }); } catch (e) { apply(!on); say((e as Error).message); }
   };
   const body = () => {
-    if (!data) return error ? <ErrorNote text={error} retry={reload} /> : <Loading what="Achievements werden geladen" />;
+    if (!view) return error ? <ErrorNote text={error} retry={reload} /> : <Loading what="Achievements werden geladen" />;
+    const { data, who } = view;
     if (data.state === 'needs_ra_key') return <p>Hinterlege deinen <Link to="/einstellungen">RetroAchievements-Schlüssel</Link>, um die Achievements zu sehen.</p>;
     if (data.state === 'unavailable') return <ErrorNote text={data.message ?? 'Achievements sind gerade nicht abrufbar.'} retry={reload} />;
     if (data.state === 'none') return <p className="muted">Dieses Spiel hat keine Achievements.</p>;
     const filter = picked === 'open' && data.progress !== 'ok' ? 'all' : picked;
     const got = data.items.filter((a) => a.unlocked).length; const miss = data.items.filter(isMiss);
-    const list = data.items.filter((a) => (filter === 'miss' ? isMiss(a) : filter === 'open' ? !a.unlocked : true))
+    const shown = data.items.filter((a) => (filter === 'miss' ? isMiss(a) : filter === 'open' ? !a.unlocked : true))
       .sort((a, b) => Number(isMiss(b) && !b.unlocked) - Number(isMiss(a) && !a.unlocked));
     return <>
-      {data.progress === 'ok' ? <div className="progress"><progress max={data.items.length} value={got} aria-label="Fortschritt" /><span>{got} von {data.items.length} freigeschaltet</span></div>
-        : friend ? <p className="muted">{data.progress === 'failed' ? <>Der Fortschritt von {friend.username} ist gerade nicht abrufbar. <button className="link" onClick={reload}>Noch einmal versuchen</button></>
-          : data.progress === 'private' ? `Steam zeigt für ${friend.username} keinen Fortschritt. Entweder fehlt das Spiel in der Steam-Bibliothek, oder die Spieldetails sind privat.`
-            : `${friend.username} hat ${game.source === 'steam' ? 'Steam' : 'RetroAchievements'} noch nicht mit der App verbunden.`}</p>
+      {data.progress === 'ok' ? null
+        : who ? <p className="muted">{data.progress === 'failed' ? <>Der Fortschritt von {who.username} ist gerade nicht abrufbar. <button className="link" onClick={reload}>Noch einmal versuchen</button></>
+          : data.progress === 'private' ? `Steam zeigt für ${who.username} keinen Fortschritt. Entweder fehlt das Spiel in der Steam-Bibliothek, oder die Spieldetails sind privat.`
+            : `${who.username} hat ${game.source === 'steam' ? 'Steam' : 'RetroAchievements'} noch nicht mit der App verbunden.`}</p>
         : <p className="muted">{data.progress === 'failed' ? <>Dein Fortschritt ist gerade nicht abrufbar. {data.message} {game.source === 'ra' && <><Link to="/einstellungen">Zum Konto</Link> oder </>}<button className="link" onClick={reload}>noch einmal versuchen</button></>
           : data.progress === 'private' ? <>Steam zeigt für dieses Spiel keinen Fortschritt. Entweder ist es nicht in deiner Steam-Bibliothek, oder deine Spieldetails sind privat. Das änderst du in deinen <a href="https://steamcommunity.com/my/edit/settings" target="_blank" rel="noreferrer">Steam-Datenschutzeinstellungen</a>.</>
           : game.source === 'steam' ? <><Link to="/einstellungen">Verbinde dein Steam-Konto</Link>, um deinen Fortschritt zu sehen.</>
@@ -139,9 +160,9 @@ function Achievements({ game, friends }: { game: Game; friends: Person[] }) {
       <div className="tabs small"><button aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>Alle<span className="count">{data.items.length}</span></button>
         {data.progress === 'ok' && <button aria-pressed={filter === 'open'} onClick={() => setFilter('open')}>Offen<span className="count">{data.items.length - got}</span></button>}
         <button aria-pressed={filter === 'miss'} onClick={() => setFilter('miss')}>Verpassbar<span className="count">{miss.length}</span></button></div>
-      <ul className="achs">{list.map((a) => {
-        const secret = a.hidden && (!a.unlocked || !!friend) && !reveal.has(a.id); const m = a.missable;
-        return <li key={a.id} className={`${isMiss(a) ? 'miss' : ''} ${a.unlocked === false ? 'locked' : ''}`}>
+      <ul className="achs" ref={list}>{shown.map((a) => {
+        const secret = a.hidden && (!a.unlocked || !!who) && !reveal.has(a.id); const m = a.missable;
+        return <li key={a.id} data-id={a.id} className={`${isMiss(a) ? 'miss' : ''} ${a.unlocked === false ? 'locked' : ''}`}>
           {a.icon ? <img src={a.icon} alt="" width="48" height="48" loading="lazy" /> : <span className="ach-blank" />}
           <div className="grow"><strong>{a.title}</strong>
             {secret ? <button className="link" onClick={() => setReveal(new Set(reveal).add(a.id))}>Versteckt, Beschreibung anzeigen</button> : <span className="ach-desc">{a.desc || 'Steam gibt zu diesem versteckten Achievement keine Beschreibung heraus.'}</span>}
@@ -151,12 +172,16 @@ function Achievements({ game, friends }: { game: Game; friends: Person[] }) {
             {!m.official && <button className="link" aria-pressed={m.mine} onClick={() => toggle(a)}>{m.mine ? 'Markierung aufheben' : m.friends.length ? 'Auch markieren' : 'Als verpassbar markieren'}</button>}</div>
         </li>;
       })}</ul>
-      {list.length === 0 && <p className="muted">{filter === 'miss' ? 'Keine verpassbaren Achievements markiert.' : 'Alles freigeschaltet.'}</p>}
+      {shown.length === 0 && <p className="muted">{filter === 'miss' ? 'Keine verpassbaren Achievements markiert.' : 'Alles freigeschaltet.'}</p>}
     </>;
   };
-  return <section className="wide"><h2>{game.source === 'ra' ? 'RetroAchievements' : 'Steam-Achievements'}</h2>
-    {friends.length > 0 && <div className="tabs" role="group" aria-label="Wessen Fortschritt"><button aria-pressed={!friend} onClick={() => show()}>Dein Fortschritt</button>{friends.map((f) => <button key={f.id} aria-pressed={f === friend} onClick={() => show(f.id)}>{f.username}</button>)}</div>}
-    {body()}</section>;
+  const current = waiting ? undefined : view?.data; const total = current?.items.length ?? 0;
+  const got = current?.items.filter((a) => a.unlocked).length ?? 0;
+  const bar = waiting || current?.state === 'ok';
+  return <section className="wide ach-section"><h2>{game.source === 'ra' ? 'RetroAchievements' : 'Steam-Achievements'}</h2>
+    {(friends.length > 0 || bar) && <div className="ach-head" ref={head}>{friends.length > 0 && <div className="tabs" role="group" aria-label="Wessen Fortschritt"><button aria-pressed={!friend} onClick={() => show()}>Dein Fortschritt</button>{friends.map((f) => <button key={f.id} aria-pressed={f === friend} onClick={() => show(f.id)}>{f.username}</button>)}</div>}
+      {bar && <div className="progress" aria-live="polite"><progress max={total || 1} value={got} aria-label="Fortschritt" /><span>{waiting ? 'Wird geladen' : current?.progress === 'ok' ? `${got} von ${total} freigeschaltet` : 'Kein Fortschritt verfügbar'}</span></div>}</div>}
+    <div className="ach-body" inert={waiting}>{body()}</div></section>;
 }
 
 function Notes({ value, save }: { value: string; save: (v: string) => Promise<boolean> }) {

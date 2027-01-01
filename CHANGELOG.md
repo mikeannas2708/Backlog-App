@@ -2,6 +2,11 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.10.1 (2027-01-01)
+
+- Besser: Wechselst du zwischen dem Fortschritt von dir und deinen Freunden, bleibt die Seite an derselben Stelle.
+- Besser: Namen und Fortschrittsbalken bleiben beim Scrollen durch die Achievements oben stehen.
+
 ## 1.10.0 (2027-01-01)
 
 - Neu: Auf der Spielseite wechselst du zwischen deinem Achievement-Fortschritt und dem deiner Freunde.
