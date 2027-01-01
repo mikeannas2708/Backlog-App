@@ -3,9 +3,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 export type Status = 'backlog' | 'playing' | 'done' | 'dropped' | 'wishlist';
 export type Price = { free?: true; currency: string; initial: number; final: number; discount: number };
 export type Game = {
-  id: number; source: 'steam' | 'ra' | 'manual'; extId: string; title: string; cover: string | null; header: string | null;
+  id: number; source: 'steam' | 'ra' | 'igdb' | 'manual'; extId: string; title: string; cover: string | null; header: string | null;
   description: string | null; descriptionSource: string | null; genres: string[];
-  trailer: { hls?: string; mp4?: string; poster?: string; name?: string } | null;
+  trailer: { youtube?: string; hls?: string; mp4?: string; poster?: string; name?: string } | null;
   platform: string | null; developer: string | null; released: string | null; price: Price | null; storeUrl: string | null; editable?: boolean;
 };
 export type Guide = { title: string; url: string; site?: string; missable?: boolean };
@@ -15,13 +15,13 @@ export type Entry = {
   notes: string; guides: Guide[]; trailerUrl: string | null; trailerId: string | null; description: string | null;
 };
 export type Item = { game: Game; entry: Entry };
-export type SearchHit = { source: 'steam' | 'ra'; extId: string; title: string; cover: string | null; platform: string };
+export type SearchHit = { source: 'steam' | 'ra' | 'igdb'; extId: string; title: string; cover: string | null; platform: string };
 export type Achievement = {
   id: string; title: string; desc: string; icon: string | null; hidden: boolean; percent: number | null; points?: number;
   unlocked: boolean | null; unlockedAt: number | null; missable: { official: boolean; mine: boolean; friends: string[] };
 };
 export type Me = {
-  bio: string; id: number; email: string; username: string; steamId: string | null; hasSteamKey: boolean; raUser: string | null; hasRaKey: boolean; hasRecovery: boolean;
+  consoleSearch: boolean; bio: string; id: number; email: string; username: string; steamId: string | null; hasSteamKey: boolean; raUser: string | null; hasRaKey: boolean; hasRecovery: boolean;
   inviteCode: string | null; share: { backlog: boolean; done: boolean; wishlist: boolean }; badges: { recommendations: number; requests: number; deals: number };
 };
 export type Person = { id: number; username: string };

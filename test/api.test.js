@@ -7,7 +7,7 @@ import { startDatabase } from '../scripts/datenbank.js';
 import { calls, fakeFetch, state } from './fixtures.js';
 
 let server; let base; let db; let pg;
-const listen = (config) => new Promise((r) => { const s = createApp({ db, sources: makeSources({ fetch: fakeFetch }), config: async () => config }).listen(0, '127.0.0.1', () => r(s)); });
+const listen = (config, igdb = { id: 'kennung', secret: 'geheim' }) => new Promise((r) => { const s = createApp({ db, sources: makeSources({ fetch: fakeFetch, igdb }), config: async () => config }).listen(0, '127.0.0.1', () => r(s)); });
 before(async () => {
   pg = await startDatabase({ port: 54330 });
   db = openDb(pg.url);
@@ -317,6 +317,27 @@ test('Profilbild: nur echte JPEGs, für Freunde sichtbar, entfernbar', async () 
   assert.equal((await b('GET', '/friends')).body.friends[0].avatar, image);
   await a('DELETE', '/me/avatar');
   assert.equal((await b('GET', '/friends')).body.friends[0].avatar, null);
+});
+
+test('PlayStation und Switch: Suche je Konsole, Zugang erneuern, Spieldaten', async () => {
+  await db.run('DELETE FROM app.attempts');
+  const c = await user(); assert.equal((await c('GET', '/me')).body.consoleSearch, true);
+  const find = async (family, q) => (await c('GET', `/search/igdb?family=${family}&q=${encodeURIComponent(q)}`));
+  const hits = (await find('switch', 'zel"; da')).body;
+  assert.equal(state.passes, 2); assert.match(state.igdb, /^search "zel {3}da";/);
+  assert.deepEqual(hits.map((h) => [h.extId, h.platform]), [['7346-508', 'Nintendo Switch 2'], ['7346-130', 'Nintendo Switch']]);
+  assert.match(hits[0].cover, /t_cover_small\/co3p2d\.jpg$/);
+  assert.equal((await find('ps', 'chrono')).body[0].platform, 'PlayStation 4');
+  assert.equal((await find('xbox', 'halo')).status, 400); assert.equal((await find('toString', 'halo')).status, 400);
+  const one = await add(c, { source: 'igdb', extId: '7346-508', status: 'backlog' }); const two = await add(c, { source: 'igdb', extId: '7346-130', status: 'done' });
+  assert.notEqual(one, two);
+  const { game, entry } = (await c('GET', `/games/${one}`)).body;
+  assert.deepEqual([game.title, game.platform, game.released, game.developer, game.trailer.youtube, game.description, game.descriptionSource], ['Zelda', 'Nintendo Switch 2', '05.06.2025', 'Nintendo EPD', 'bbbbbbbbbbb', 'An open-air adventure.', 'IGDB']);
+  assert.deepEqual(entry.tags, ['Abenteuer', 'Rollenspiel']);
+  assert.equal((await c('GET', `/games/${one}/achievements`)).body.state, 'none');
+  const ps = await add(c, { source: 'igdb', extId: '10-48', status: 'backlog' }); assert.equal((await c('GET', `/games/${ps}`)).body.game.descriptionSource, 'Wikipedia');
+  for (const extId of ['7346-48', '7346', '7346-130;']) assert.ok((await c('POST', '/entries', { source: 'igdb', extId, status: 'backlog' })).status >= 400);
+  for (const [access, text] of [[null, /noch nicht eingerichtet/], [{ id: 'x', secret: 'falsch' }, /nimmt den hinterlegten Zugang nicht an/]]) await assert.rejects(makeSources({ fetch: fakeFetch, igdb: access }).igdbSearch('zelda', 'switch'), text);
 });
 
 test('CSV-Titel zuordnen: genau, ähnlich, unbekannt', async () => {

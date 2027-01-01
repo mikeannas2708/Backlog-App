@@ -2,6 +2,10 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.17.0 (2027-01-01)
+
+- Neu: Unter „Hinzufügen“ findest du jetzt auch Spiele für PlayStation 5, 4, 3 und Vita sowie für Nintendo Switch und Switch 2, mit Cover, Beschreibung und Trailer. Die beiden Reiter erscheinen, sobald der Zugang zur Spieledatenbank eingerichtet ist.
+
 ## 1.16.2 (2027-01-01)
 
 - Besser: Die Pfeile an den Lieblingsspielen und Medaillen sind jetzt durchsichtiger.

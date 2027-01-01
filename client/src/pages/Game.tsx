@@ -63,7 +63,7 @@ export function GamePage() {
 
 function Trailer({ game, entry, edit }: { game: Game; entry: Entry | null; edit?: () => void }) {
   const video = useRef<HTMLVideoElement>(null); const [failed, setFailed] = useState(false);
-  const own = entry?.trailerId; const t = own ? null : game.trailer;
+  const own = entry?.trailerId ?? game.trailer?.youtube; const t = own ? null : game.trailer;
   const src = t?.hls ?? t?.mp4;
   const search = `https://www.youtube.com/results?search_query=${encodeURIComponent(`${game.title} Trailer`)}`;
   useEffect(() => {
@@ -220,7 +220,7 @@ function Edit({ game, entry, close, saved }: { game: Game; entry: Entry; close: 
   };
   return <Dialog title="Spiel bearbeiten" onClose={close}><form className="stack" onSubmit={save}>
     {game.editable && <><label>Titel<input name="title" required maxLength={200} defaultValue={game.title} /></label><label>Plattform<input name="platform" maxLength={60} defaultValue={game.platform ?? ''} /></label><label>Link zum Cover-Bild<input name="cover" type="url" defaultValue={game.cover ?? ''} /></label></>}
-    <label>Trailer auf YouTube<input name="trailerUrl" type="url" defaultValue={entry.trailerUrl ?? ''} placeholder="https://www.youtube.com/watch?v=" />{game.trailer && <small>Leer lassen, um den Steam-Trailer zu zeigen.</small>}</label>
+    <label>Trailer auf YouTube<input name="trailerUrl" type="url" defaultValue={entry.trailerUrl ?? ''} placeholder="https://www.youtube.com/watch?v=" />{game.trailer && <small>Leer lassen, um den mitgelieferten Trailer zu zeigen.</small>}</label>
     <label>Kurzbeschreibung<textarea name="description" rows={6} maxLength={3000} defaultValue={entry.description ?? game.description ?? ''} /></label>
     <ErrorNote text={problem} /><button className="primary">Speichern</button></form></Dialog>;
 }

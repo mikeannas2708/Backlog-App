@@ -6,7 +6,7 @@ const steam = {
 };
 const priceOf = (id) => ({ currency: 'EUR', initial: steam[id][2], final: steam[id][3], discount_percent: steam[id][4] });
 export const calls = [];
-export const state = { down: false };
+export const state = { down: false, passes: 0 };
 
 export async function fakeFetch(url, init) {
   const u = new URL(url); calls.push(u.href);
@@ -38,6 +38,17 @@ export async function fakeFetch(url, init) {
   }
   if (u.pathname.includes('ICommunityService/GetApps')) {
     return json({ response: { apps: [...q].filter(([k]) => k.startsWith('appids')).map(([, id]) => ({ 224060: { appid: 224060, name: 'Deadpool', app_type: 1 }, 228980: { appid: 228980, name: 'Redistributables', app_type: 4 } })[id] ?? { appid: Number(id) }) } });
+  }
+  if (u.hostname === 'id.twitch.tv') return init.body.get('client_secret') === 'geheim' ? json({ access_token: `t${++state.passes}`, expires_in: 5000000 }) : json({ message: 'invalid client secret' }, 403);
+  if (u.hostname === 'api.igdb.com') {
+    if (init.headers.Authorization === 'Bearer t1') return json({ message: 'Authorization Failure' }, 401);
+    state.igdb = init.body; const games = [
+      { id: 7346, name: 'Zelda', cover: { id: 1, image_id: 'co3p2d' }, platforms: [41, 130, 508], game_type: 0, summary: 'An open-air adventure.', genres: [{ id: 31, name: 'Adventure' }, { id: 12, name: 'Role-playing (RPG)' }],
+        artworks: [{ id: 5, image_id: 'ar1' }], videos: [{ id: 1, name: 'Gameplay', video_id: 'aaaaaaaaaaa' }, { id: 2, name: 'Trailer', video_id: 'bbbbbbbbbbb' }], first_release_date: 1488499200,
+        release_dates: [{ id: 1, date: 1488499200, platform: 130 }, { id: 2, date: 1749081600, platform: 508 }], involved_companies: [{ id: 1, developer: true, company: { id: 1, name: 'Nintendo EPD' } }, { id: 2, developer: false, company: { id: 2, name: 'Nintendo' } }] },
+      { id: 9, name: 'Zelda DLC', platforms: [130], game_type: 1 }, { id: 10, name: 'Chrono Trigger', platforms: [48], summary: 'x' }];
+    const id = init.body.match(/where id = (\d+)/)?.[1];
+    return json(games.filter((g) => (id ? g.id === Number(id) : g.platforms.some((p) => init.body.match(/platforms = \(([\d,]+)\)/)[1].split(',').includes(String(p))))));
   }
   if (u.pathname.includes('GetGameAchievements')) {
     return json({ response: { achievements: [

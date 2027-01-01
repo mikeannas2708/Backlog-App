@@ -9,7 +9,7 @@ export function Cover({ game, eager }: { game: Pick<Game, 'title' | 'cover' | 'h
   useEffect(() => { setI(0); setTall(null); }, [game.cover, game.header]);
   if (!urls[i]) return <div className="cover cover-blank"><span>{game.title}</span></div>;
   // Hochkant füllt das Bild den Rahmen. Breite und quadratische Bilder bleiben ganz zu sehen, der Rest wird mit ihrer eigenen, weichgezeichneten Kopie gefüllt.
-  const fits = tall ?? (game.source === 'steam' && i === 0);
+  const fits = tall ?? (['steam', 'igdb'].includes(game.source) && i === 0);
   return <div className="cover">{!fits && <img className="cover-back" src={urls[i]} alt="" aria-hidden="true" loading={eager ? 'eager' : 'lazy'} />}<img className={fits ? '' : 'contain'} onLoad={(e) => setTall(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight < 0.85)} src={urls[i]} alt="" loading={eager ? 'eager' : 'lazy'} onError={() => { setTall(null); setI(i + 1); }} /></div>;
 }
 

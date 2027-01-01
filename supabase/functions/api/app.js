@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import express from 'express';
 import { checkPassword, hashPassword, hashRecoveryCode, makeLimiter, makeSessions, makeVault, newRecoveryCode } from './auth.js';
 import { guideLinks } from './guides.js';
-import { SourceError } from './sources.js';
+import { FAMILIES, SourceError } from './sources.js';
 
 const HOUR = 3600e3;
 const STATUSES = ['backlog', 'playing', 'done', 'dropped', 'wishlist'];
@@ -88,6 +88,7 @@ export function createApp({ db, sources, config }) {
 
   // ---------- Konto ----------
   const publicUser = (u) => ({
+    consoleSearch: !!sources.hasIgdb,
     id: u.id, email: u.email, username: u.username, steamId: u.steam_id, hasSteamKey: !!u.steam_key,
     bio: u.bio, raUser: u.ra_user, hasRaKey: !!u.ra_key, hasRecovery: !!u.recovery_hash,
     share: { backlog: !!u.share_backlog, done: !!u.share_done, wishlist: !!u.share_wishlist },
@@ -307,7 +308,7 @@ export function createApp({ db, sources, config }) {
      WHERE f.accepted AND (f.from_id = ? OR f.to_id = ?) ORDER BY lower(u.username)`, id, id, id);
   const shares = (owner, status) => !!owner[SHARE_FLAG[status]];
 
-  /** Steam- und RA-Spiele sieht jeder, selbst angelegte nur, wer sie besitzt, geteilt oder empfohlen bekommt. */
+  /** Spiele aus Datenbanken sieht jeder, selbst angelegte nur, wer sie besitzt, geteilt oder empfohlen bekommt. */
   const gameFor = async (user, id) => {
     const g = await db.get('SELECT * FROM app.games WHERE id = ?', intId(id)) ?? fail(404, 'Dieses Spiel gibt es nicht.');
     if (g.source !== 'manual' || g.owner_id === user.id) return g;
@@ -340,10 +341,15 @@ export function createApp({ db, sources, config }) {
 
   const ensureGame = async (user, body) => {
     const extId = String(body.extId ?? '');
-    if (!['steam', 'ra'].includes(body.source) || !/^\d{1,10}$/.test(extId)) fail(400, 'Dieses Spiel ist ungültig.');
+    if (!['steam', 'ra', 'igdb'].includes(body.source) || !(body.source === 'igdb' ? /^\d{1,9}-\d{1,4}$/ : /^\d{1,10}$/).test(extId)) fail(400, 'Dieses Spiel ist ungültig.');
     const known = await db.get('SELECT * FROM app.games WHERE source = ? AND ext_id = ?', body.source, extId);
     if (known) return known;
     if (body.source === 'steam') return insertGame('steam', extId, await sources.steamGame(extId));
+    if (body.source === 'igdb') {
+      const m = await sources.igdbGame(extId);
+      try { const text = await sources.wikipedia(m.title); if (text) Object.assign(m, { description: text, description_source: 'Wikipedia' }); } catch { /* dann bleibt die englische */ }
+      return insertGame('igdb', extId, m);
+    }
     const key = raKey(user) ?? fail(400, 'Hinterlege zuerst deinen RetroAchievements-Schlüssel in den Einstellungen.');
     const { game, achievements } = await sources.raGame(extId, key);
     try { game.description = await sources.wikipedia(game.title); if (game.description) game.description_source = 'Wikipedia'; }
@@ -372,6 +378,11 @@ export function createApp({ db, sources, config }) {
   api.get('/search/steam', async (req, res) => {
     const term = str(req.query.q, 100, 'Der Suchbegriff');
     res.json(term.length < 2 ? [] : await searchSteam(term));
+  });
+  api.get('/search/igdb', async (req, res) => {
+    const term = str(req.query.q, 100, 'Der Suchbegriff'); const family = String(req.query.family ?? '');
+    if (!Object.hasOwn(FAMILIES, family)) fail(400, 'Bitte wähle eine Konsole.');
+    res.json(term.length < 2 ? [] : await cached(`i:${family}:${term.toLowerCase()}`, HOUR, () => sources.igdbSearch(term, family)));
   });
   const needRaKey = (u) => raKey(u) ?? fail(400, 'Hinterlege zuerst deinen RetroAchievements-Schlüssel in den Einstellungen.');
   api.get('/search/ra/consoles', async (req, res) => {
@@ -580,7 +591,7 @@ export function createApp({ db, sources, config }) {
     const g = await gameFor(req.user, req.params.id); const u = req.user;
     const friend = req.query.von ? (await friendsWith(u.id, g.id)).find((f) => f.id === intId(req.query.von)) ?? fail(404, 'Diese Achievements werden nicht mit dir geteilt.') : null;
     const owner = friend ? await db.get('SELECT * FROM app.users WHERE id = ?', friend.id) : u;
-    if (g.source === 'manual') return res.json({ state: 'none', items: [] });
+    if (!['steam', 'ra'].includes(g.source)) return res.json({ state: 'none', items: [] });
     const row = await db.get('SELECT * FROM app.achievement_cache WHERE game_id = ?', g.id);
     let items = row && JSON.parse(row.items);
     const stale = !row || row.fetched_at < Date.now() - 24 * HOUR;

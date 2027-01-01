@@ -1,4 +1,4 @@
-/** Zugriffe auf Steam, RetroAchievements und Wikipedia. Jede Funktion liefert bereits aufgeräumte Daten. */
+/** Zugriffe auf Steam, RetroAchievements, IGDB und Wikipedia. Jede Funktion liefert bereits aufgeräumte Daten. */
 
 export class SourceError extends Error {}
 
@@ -21,7 +21,18 @@ const GENRE_TAGS = new Map(Object.entries({
   19: 'Action', 21: 'Abenteuer', 122: 'Rollenspiel', 9: 'Strategie', 599: 'Simulationen', 492: 'Indie', 597: 'Gelegenheitsspiele', 699: 'Rennspiele', 701: 'Sport', 128: 'MMO',
 }));
 
-export function makeSources({ fetch = globalThis.fetch, cc = 'de', lang = 'german' } = {}) {
+/** IGDB nennt Plattformen nur als Nummern. Gesucht wird immer in einer Familie. */
+const PLATFORMS = new Map([[167, 'PlayStation 5'], [48, 'PlayStation 4'], [9, 'PlayStation 3'], [46, 'PlayStation Vita'], [508, 'Nintendo Switch 2'], [130, 'Nintendo Switch']]);
+export const FAMILIES = { ps: [167, 48, 9, 46], switch: [508, 130] };
+/** Hauptspiele, Sammlungen, eigenständige Erweiterungen, Remakes, Remaster, erweiterte Ausgaben und Portierungen, aber keine DLCs, Mods und Updates. */
+const GAME_TYPES = [0, 3, 4, 8, 9, 10, 11];
+const IGDB_GENRES = {
+  Adventure: 'Abenteuer', 'Role-playing (RPG)': 'Rollenspiel', Strategy: 'Strategie', 'Turn-based strategy (TBS)': 'Rundenstrategie', 'Real Time Strategy (RTS)': 'Echtzeitstrategie', Tactical: 'Taktik',
+  Simulator: 'Simulationen', Racing: 'Rennspiele', Sport: 'Sport', Fighting: 'Kampfspiel', Platform: 'Jump \'n\' Run', Music: 'Musik', "Hack and slash/Beat 'em up": "Hack and Slay", 'Card & Board Game': 'Karten- und Brettspiel', 'Visual Novel': 'Visual Novel', 'Quiz/Trivia': 'Quiz',
+};
+const igdbImage = (x, size) => (/^\w+$/.test(x?.image_id ?? '') ? `https://images.igdb.com/igdb/image/upload/t_${size}/${x.image_id}.jpg` : null);
+
+export function makeSources({ igdb, fetch = globalThis.fetch, cc = 'de', lang = 'german' } = {}) {
   async function getJson(url, label) {
     let res;
     try { res = await fetch(url, { signal: AbortSignal.timeout(12000), headers: { 'User-Agent': 'Speicherstand/1.0' } }); }
@@ -40,7 +51,58 @@ export function makeSources({ fetch = globalThis.fetch, cc = 'de', lang = 'germa
     currency: p.currency, initial: p.initial, final: p.final, discount: p.discount_percent ?? 0,
   };
 
+  /** IGDB gehört zu Twitch: Kennung und Geheimnis ergeben einen Zugang für einige Wochen. */
+  let pass = null;
+  async function twitchPass() {
+    if (pass && pass.until > Date.now()) return pass.token;
+    let res;
+    try { res = await fetch('https://id.twitch.tv/oauth2/token', { method: 'POST', signal: AbortSignal.timeout(12000), body: new URLSearchParams({ client_id: igdb.id, client_secret: igdb.secret, grant_type: 'client_credentials' }) }); }
+    catch { throw new SourceError('Twitch ist gerade nicht erreichbar.'); }
+    const d = await res.json().catch(() => null);
+    if (!res.ok || !d?.access_token) { console.error('Twitch, Anmeldung:', res.status, d?.message ?? ''); throw new SourceError('Die Spieledatenbank nimmt den hinterlegten Zugang nicht an.'); }
+    pass = { token: d.access_token, until: Date.now() + Math.max(60, (d.expires_in ?? 3600) - 600) * 1000 };
+    return pass.token;
+  }
+  async function askIgdb(query, again = true) {
+    if (!igdb) throw new SourceError('Die Suche nach PlayStation- und Switch-Spielen ist noch nicht eingerichtet.');
+    const token = await twitchPass(); let res;
+    try { res = await fetch('https://api.igdb.com/v4/games', { method: 'POST', signal: AbortSignal.timeout(12000), headers: { 'Client-ID': igdb.id, Authorization: `Bearer ${token}`, Accept: 'application/json' }, body: query }); }
+    catch { throw new SourceError('Die Spieledatenbank ist gerade nicht erreichbar.'); }
+    if (res.status === 401 && again) { pass = null; return askIgdb(query, false); }
+    if (!res.ok) { console.error('IGDB:', res.status, (await res.text()).slice(0, 300)); throw new SourceError(res.status === 429 ? 'Die Spieledatenbank bremst gerade Anfragen. Versuche es gleich noch einmal.' : `Die Spieledatenbank hat mit Fehler ${res.status} geantwortet.`); }
+    return res.json();
+  }
+
   return {
+    hasIgdb: !!igdb,
+
+    /** Ein Treffer je Spiel und Konsole, weil man ein Spiel auf einer bestimmten Konsole besitzt. */
+    async igdbSearch(term, family) {
+      const ids = FAMILIES[family]; const clean = term.replace(/["\\;]/g, ' ').trim();
+      if (!clean) return [];
+      const d = await askIgdb(`search "${clean}"; fields name,cover.image_id,platforms,game_type; where platforms = (${ids}) & version_parent = null; limit 50;`);
+      return d.filter((g) => GAME_TYPES.includes(g.game_type ?? 0)).flatMap((g) => ids.filter((p) => g.platforms?.includes(p)).map((p) => ({
+        source: 'igdb', extId: `${g.id}-${p}`, title: g.name, cover: igdbImage(g.cover, 'cover_small'), platform: PLATFORMS.get(p),
+      }))).slice(0, 40);
+    },
+
+    async igdbGame(extId) {
+      const [id, platform] = extId.split('-').map(Number);
+      const [g] = await askIgdb(`fields name,summary,platforms,cover.image_id,artworks.image_id,screenshots.image_id,genres.name,videos.name,videos.video_id,involved_companies.developer,involved_companies.company.name,first_release_date,release_dates.date,release_dates.platform; where id = ${id};`);
+      if (!g?.platforms?.includes(platform) || !PLATFORMS.has(platform)) throw new SourceError('Die Spieledatenbank kennt dieses Spiel für diese Konsole nicht.');
+      const dates = (g.release_dates ?? []).filter((r) => r.platform === platform && r.date).map((r) => r.date);
+      const date = dates.length ? Math.min(...dates) : g.first_release_date;
+      const videos = (g.videos ?? []).filter((v) => /^[\w-]{11}$/.test(v.video_id ?? '')); const video = videos.find((v) => /trailer/i.test(v.name ?? '')) ?? videos[0];
+      return {
+        title: g.name, cover: igdbImage(g.cover, 'cover_big_2x'), header: igdbImage(g.artworks?.[0] ?? g.screenshots?.[0], '720p'),
+        description: g.summary?.trim() || null, description_source: g.summary ? 'IGDB' : null,
+        genres: (g.genres ?? []).map((x) => IGDB_GENRES[x.name] ?? x.name),
+        trailer: video ? { youtube: video.video_id, name: video.name } : null, platform: PLATFORMS.get(platform),
+        developer: (g.involved_companies ?? []).filter((c) => c.developer && c.company?.name).map((c) => c.company.name).join(', ') || null,
+        released: date ? new Date(date * 1000).toLocaleDateString('de-DE', { dateStyle: 'medium', timeZone: 'UTC' }) : null, price: null,
+      };
+    },
+
     async steamSearch(term) {
       const d = await getJson(`${STORE}/api/storesearch/?${new URLSearchParams({ term, l: lang, cc })}`, 'Steam');
       return (d.items ?? []).filter((i) => i.type === 'app').map((i) => ({
@@ -259,7 +321,7 @@ export function makeSources({ fetch = globalThis.fetch, cc = 'de', lang = 'germa
       };
     },
 
-    /** RetroAchievements hat keine Beschreibungen. Übernommen wird nur ein Artikel, dessen Titel wirklich passt. */
+    /** Deutsche Beschreibung für Spiele, zu denen RetroAchievements keine und IGDB nur eine englische hat. Übernommen wird nur ein Artikel, dessen Titel wirklich passt. */
     async wikipedia(title) {
       const clean = title.replace(/~[^~]*~/g, '').replace(/\[[^\]]*\]/g, '').split('|')[0].trim();
       const q = new URLSearchParams({

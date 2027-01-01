@@ -4,8 +4,8 @@ import { api, STATUS, useLoad, type SearchHit, type Status } from '../api';
 import { useApp } from '../main';
 import { Empty, ErrorNote, Loading, Tags } from '../ui';
 
-type Source = 'steam' | 'ra' | 'manual';
-const SOURCES: [Source, string][] = [['steam', 'Steam'], ['ra', 'RetroAchievements'], ['manual', 'Selbst eintragen']];
+type Source = 'steam' | 'ps' | 'switch' | 'ra' | 'manual';
+const SOURCES: [Source, string][] = [['steam', 'Steam'], ['ps', 'PlayStation'], ['switch', 'Nintendo Switch'], ['ra', 'RetroAchievements'], ['manual', 'Selbst eintragen']];
 
 export function AddPage() {
   const { me, refresh, say } = useApp();
@@ -18,6 +18,7 @@ export function AddPage() {
   useEffect(() => { const t = setTimeout(() => setTerm(q.trim()), 350); return () => clearTimeout(t); }, [q]);
   const consoles = useLoad<{ id: number; name: string }[]>(source === 'ra' && me.hasRaKey ? '/search/ra/consoles' : null);
   const path = source === 'steam' ? (term.length > 1 ? `/search/steam?q=${encodeURIComponent(term)}` : null)
+    : source === 'ps' || source === 'switch' ? (term.length > 1 ? `/search/igdb?family=${source}&q=${encodeURIComponent(term)}` : null)
     : source === 'ra' && con ? `/search/ra?console=${con}&q=${encodeURIComponent(term)}` : null;
   const hits = useLoad<SearchHit[]>(path);
 
@@ -31,7 +32,7 @@ export function AddPage() {
 
   return <div className="narrow">
     <h1>Spiel hinzufügen</h1>
-    <div className="tabs">{SOURCES.map(([k, l]) => <button key={k} aria-pressed={k === source} onClick={() => { setSource(k); setError(null); }}>{l}</button>)}</div>
+    <div className="tabs">{SOURCES.filter(([k]) => me.consoleSearch || (k !== 'ps' && k !== 'switch')).map(([k, l]) => <button key={k} aria-pressed={k === source} onClick={() => { setSource(k); setError(null); }}>{l}</button>)}</div>
     <label className="inline">Liste<select value={status} onChange={(e) => setStatus(e.target.value as Status)}>{Object.entries(STATUS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
     {source === 'steam' && <p className="news"><span>Du hast viele Spiele bei Steam?</span><Link to="/steam-import">Ganze Bibliothek importieren</Link></p>}
     <ErrorNote text={error} />
@@ -46,9 +47,10 @@ export function AddPage() {
           {path && !hits.data && !hits.error && <Loading what="Sucht" />}
           {hits.data?.length === 0 && path && <p className="muted">Nichts gefunden. Du kannst das Spiel auch <button className="link" onClick={() => setSource('manual')}>selbst eintragen</button>.</p>}
           <ul className="rows">{hits.data?.map((h) => <li key={h.extId}>
-            <img src={h.cover ?? ''} alt="" className={`thumb ${h.source}`} /><div className="grow"><strong>{h.title}</strong><span className="muted">{h.platform}</span></div>
-            <button disabled={!!busy} onClick={() => add({ source: h.source, extId: h.extId }, h.extId)} aria-label={`${h.title} hinzufügen`}>{busy === h.extId ? 'Lädt …' : 'Hinzufügen'}</button>
+            {h.cover ? <img src={h.cover} alt="" className={`thumb ${h.source}`} loading="lazy" /> : <span className={`thumb ${h.source}`} />}<div className="grow"><strong>{h.title}</strong><span className="muted">{h.platform}</span></div>
+            <button disabled={!!busy} onClick={() => add({ source: h.source, extId: h.extId }, h.extId)} aria-label={`${h.title} für ${h.platform} hinzufügen`}>{busy === h.extId ? 'Lädt …' : 'Hinzufügen'}</button>
           </li>)}</ul>
+          {(source === 'ps' || source === 'switch') && <p className="hint"><span>Spieldaten und Cover stammen von <a href="https://www.igdb.com/" target="_blank" rel="noreferrer">IGDB</a>.</span></p>}
         </>}
   </div>;
 }
