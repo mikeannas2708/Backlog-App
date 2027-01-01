@@ -2,6 +2,11 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.24.0 (2027-01-01)
+
+- Neu: Filter in der Bibliothek und auf den Profilen: Bewertung, Achievements, Plattform, Tag und Lieblingsspiele, auch kombiniert.
+- Neu: Die Plattform lässt sich auf der Spielseite jetzt bei allen Spielen nachträglich ändern, zum Beispiel von Steam zu PlayStation. Liste, Bewertung, Tags und Notizen bleiben erhalten.
+
 ## 1.23.0 (2027-01-01)
 
 - Neu: Beim Hinzufügen bleibst du in der Suche. Nach dem Hinzufügen kannst du die Liste direkt am Treffer ändern, ohne das Spiel zu öffnen.

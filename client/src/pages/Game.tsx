@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ExternalLink, Heart, Send, TriangleAlert, X } from 'lucide-react';
-import { api, day, decimal, perfect, STATUS, useLoad, type Achievement, type Entry, type Game, type Guide, type Person, type Status } from '../api';
+import { ChevronDown, ExternalLink, Heart, Send, TriangleAlert, X } from 'lucide-react';
+import { api, day, decimal, perfect, STATUS, useLoad, type Achievement, type Entry, type Game, type Guide, type Person, type Status, type Version } from '../api';
 import { useApp } from '../main';
 import { Cover, Dialog, ErrorNote, Loading, Medal, OfferList, StarInput, Stars, Tags } from '../ui';
 
@@ -10,7 +10,7 @@ type Detail = { game: Game; entry: Entry | null; guides: Guide[]; friends: (Pers
 export function GamePage() {
   const { id } = useParams(); const go = useNavigate(); const { refresh, say } = useApp();
   const { data, error, reload, setData } = useLoad<Detail>(`/games/${id}`);
-  const [dialog, setDialog] = useState<'recommend' | 'edit' | 'remove' | null>(null);
+  const [dialog, setDialog] = useState<'recommend' | 'edit' | 'remove' | 'platform' | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   if (!data) return error ? <ErrorNote text={error} retry={reload} /> : <Loading />;
   const { game, entry, guides, friends } = data;
@@ -21,11 +21,7 @@ export function GamePage() {
     catch (e) { setProblem((e as Error).message); return false; }
   };
   const add = async (status: Status) => { try { await api('POST', '/entries', { gameId: game.id, status }); await reload(); refresh(); } catch (e) { setProblem((e as Error).message); } };
-  const move = async (platform: number) => {
-    setProblem(null);
-    try { const { gameId } = await api<{ gameId: number }>('PUT', `/entries/${game.id}/platform`, { platform }); refresh(); say('Plattform geändert'); go(`/spiel/${gameId}`, { replace: true }); }
-    catch (e) { setProblem((e as Error).message); }
-  };
+  const moved = (gameId: number) => { setDialog(null); refresh(); say('Plattform geändert'); go(`/spiel/${gameId}`, { replace: true }); };
   const remove = async () => { try { await api('DELETE', `/entries/${game.id}`); refresh(); say(`${game.title} entfernt`); go('/'); } catch (e) { setDialog(null); setProblem((e as Error).message); } };
   const facts = [game.platform, game.developer, game.released].filter(Boolean);
   const text = entry?.description ?? game.description;
@@ -40,7 +36,7 @@ export function GamePage() {
       <ErrorNote text={problem} />
       {entry ? <div className="panel">
         <label className="inline">Liste<select value={entry.status} onChange={(e) => patch({ status: e.target.value as Status })}>{Object.entries(STATUS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
-        {game.platforms.length > 1 && <label className="inline">Plattform<select value={game.platforms.find((p) => p.name === game.platform)?.id} onChange={(e) => move(Number(e.target.value))}>{game.platforms.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
+        <span className="inline"><span>Plattform</span><button className="choice" aria-label={`Plattform ändern, jetzt ${game.platform ?? 'keine'}`} onClick={() => setDialog(game.source === 'manual' ? 'edit' : 'platform')}>{game.platform ?? 'Keine Angabe'}<ChevronDown size={16} /></button></span>
         {entry.status !== 'wishlist' && <StarInput value={entry.rating} onChange={(rating) => patch({ rating })} />}
         {entry.status !== 'wishlist' && <button className="fav" aria-pressed={entry.favorite} onClick={() => patch({ favorite: !entry.favorite })}><Heart size={18} />Lieblingsspiel</button>}
         {entry.finishedAt && <span className="muted">Durchgespielt am {day(entry.finishedAt)}</span>}
@@ -63,8 +59,29 @@ export function GamePage() {
 
     {dialog === 'recommend' && <Recommend game={game} close={() => setDialog(null)} />}
     {dialog === 'edit' && entry && <Edit game={game} entry={entry} close={() => setDialog(null)} saved={() => { setDialog(null); reload(); }} />}
+    {dialog === 'platform' && <Platforms game={game} close={() => setDialog(null)} moved={moved} />}
     {dialog === 'remove' && <Dialog title={`${game.title} entfernen?`} onClose={() => setDialog(null)}><p>Bewertung, Tags und Notizen zu diesem Spiel werden gelöscht.</p><div className="actions"><button className="danger solid" onClick={remove}>Entfernen</button><button onClick={() => setDialog(null)}>Behalten</button></div></Dialog>}
   </article>;
+}
+
+/** Wechselt den Eintrag zu einer anderen Fassung desselben Spiels. */
+function Platforms({ game, close, moved }: { game: Game; close: () => void; moved: (gameId: number) => void }) {
+  const { data, error, reload } = useLoad<{ options: Version[]; missing: string[] }>(`/games/${game.id}/versions`);
+  const [busy, setBusy] = useState<string | null>(null); const [problem, setProblem] = useState<string | null>(null);
+  const pick = async (o: Version) => {
+    setBusy(o.source + o.extId); setProblem(null);
+    try { moved((await api<{ gameId: number }>('PUT', `/entries/${game.id}/platform`, { source: o.source, extId: o.extId })).gameId); }
+    catch (e) { setProblem((e as Error).message); setBusy(null); }
+  };
+  return <Dialog title="Plattform ändern" onClose={close}><div className="stack">
+    <p>Jetzt: <strong>{game.platform}</strong></p>
+    {data ? <>
+      {data.options.length > 0 ? <><div className="versions">{data.options.map((o) => <button key={o.source + o.extId} disabled={!!busy || !!o.entry} onClick={() => pick(o)}>{o.name}{busy === o.source + o.extId ? <span className="muted">Lädt …</span> : o.entry && <span className="muted">Schon in deiner Sammlung</span>}</button>)}</div>
+        <p className="muted">Liste, Bewertung, Tags und Notizen bleiben erhalten. Achievements und Preise richten sich nach der neuen Plattform.</p></>
+        : <p>Zu diesem Spiel wurde keine andere Fassung gefunden.</p>}
+      {data.missing.length > 0 && <ErrorNote text={`Gerade nicht erreichbar: ${data.missing.join(', ')}.`} retry={reload} />}
+    </> : error ? <ErrorNote text={error} retry={reload} /> : <Loading what="Fassungen werden gesucht" />}
+    <ErrorNote text={problem} /></div></Dialog>;
 }
 
 function Trailer({ game, entry, edit }: { game: Game; entry: Entry | null; edit?: () => void }) {

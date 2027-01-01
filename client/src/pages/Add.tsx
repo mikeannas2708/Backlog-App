@@ -1,11 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Check } from 'lucide-react';
-import { api, STATUS, useLoad, type SearchHit, type Status } from '../api';
+import { api, STATUS, useLoad, type SearchHit, type Version, type Status } from '../api';
 import { useApp } from '../main';
 import { Empty, ErrorNote, Loading, Tags } from '../ui';
 
-type Option = SearchHit['options'][number];
+type Option = Version;
 const LAST = 'plattform'; const LAST_LIST = 'liste';
 
 export function AddPage() {

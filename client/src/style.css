@@ -123,3 +123,6 @@ dialog { border: 0; border-radius: 14px; padding: 0; background: var(--bg); colo
 .rows .offers li, .offers li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 2px 12px; padding: 8px 0; background: none; border-radius: 0; border-top: 1px solid var(--line); } .offers a { display: inline-flex; align-items: center; gap: 5px; } .store h2 { font-size: 1.1rem; margin: 0; }
 .in-list { display: flex; align-items: center; gap: 8px; color: var(--deal); } .in-list select { width: auto; }
 @media (max-width: 560px) { .rows li:has(.platform) > .in-list { width: 100%; } .rows li:has(.platform) > .in-list select { flex: 1; } }
+.filter-box { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; align-items: end; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; } .filter-box select { width: 100%; } .filter-box .fav { padding-inline: 8px; }
+.filter-sum { margin: 0; } .filters button[aria-expanded=true] { border-color: var(--ink); } .choice { font-weight: 400; }
+.versions { display: grid; gap: 8px; } .versions button { justify-content: space-between; white-space: normal; text-align: left; }

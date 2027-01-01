@@ -4,7 +4,7 @@ import express from 'express';
 import { checkPassword, hashPassword, hashRecoveryCode, makeLimiter, makeSessions, makeVault, newRecoveryCode } from './auth.js';
 import { guideLinks } from './guides.js';
 import { mergeHits } from './search.js';
-import { norm, platformList, RETRO, SourceError } from './sources.js';
+import { norm, plainTitle, platformList, RETRO, SourceError } from './sources.js';
 
 const HOUR = 3600e3;
 const STATUSES = ['backlog', 'playing', 'done', 'dropped', 'wishlist'];
@@ -416,10 +416,9 @@ export function createApp({ db, sources, config }) {
     const words = norm(term).split(' ').filter(Boolean).slice(0, 8);
     return words.length ? db.all(`SELECT g.id, g.title, g.icon, c.name AS console FROM app.ra_games g JOIN app.ra_consoles c ON c.id = g.console_id WHERE ${words.map(() => 'g.words LIKE ?').join(' AND ')} ORDER BY length(g.title), g.id LIMIT 40`, ...words.map((w) => `%${w}%`)) : [];
   };
-  api.get('/search', async (req, res) => {
-    const term = str(req.query.q, 100, 'Der Suchbegriff'); if (term.length < 2) return res.json({ hits: [], missing: [] });
+  const searchAll = async (user, term) => {
     const ask = {
-      steam: searchSteam(term), ra: req.user.ra_key ? searchRa(term) : [],
+      steam: searchSteam(term), ra: user.ra_key ? searchRa(term) : [],
       igdb: sources.hasIgdb ? cached(`i:${term.toLowerCase()}`, HOUR, () => sources.igdbSearch(term)) : [],
     };
     const names = { steam: 'Steam', ra: 'RetroAchievements', igdb: 'Die Spieledatenbank' }; const found = {}; const missing = [];
@@ -429,9 +428,30 @@ export function createApp({ db, sources, config }) {
     const hits = mergeHits(term, found);
     // Was schon in der Sammlung steht, zeigt die Suche mit seiner Liste.
     const mine = new Map((await db.all(`SELECT g.source, g.ext_id, g.id, e.status FROM app.entries e JOIN app.games g ON g.id = e.game_id
-      WHERE e.user_id = ? AND g.source || ':' || g.ext_id IN (SELECT jsonb_array_elements_text(?::text::jsonb))`, req.user.id, JSON.stringify(hits.flatMap((h) => h.options.map((o) => `${o.source}:${o.extId}`))))).map((x) => [`${x.source}:${x.ext_id}`, { gameId: x.id, status: x.status }]));
+      WHERE e.user_id = ? AND g.source || ':' || g.ext_id IN (SELECT jsonb_array_elements_text(?::text::jsonb))`, user.id, JSON.stringify(hits.flatMap((h) => h.options.map((o) => `${o.source}:${o.extId}`))))).map((x) => [`${x.source}:${x.ext_id}`, { gameId: x.id, status: x.status }]));
     for (const h of hits) for (const o of h.options) o.entry = mine.get(`${o.source}:${o.extId}`) ?? null;
-    res.json({ hits, missing });
+    return { hits, missing };
+  };
+  api.get('/search', async (req, res) => {
+    const term = str(req.query.q, 100, 'Der Suchbegriff');
+    res.json(term.length < 2 ? { hits: [], missing: [] } : await searchAll(req.user, term));
+  });
+  /** Alle Fassungen eines Spiels, zu denen ein Eintrag wechseln kann. */
+  api.get('/games/:id/versions', async (req, res) => {
+    const g = await gameFor(req.user, req.params.id); if (g.source === 'manual') return res.json({ options: [], missing: [] });
+    const title = plainTitle(g.title).replace(/[™®©]/g, '').trim().slice(0, 100);
+    // „Skyrim Special Edition“ führt die Spieledatenbank oft nur unter dem Namen ohne Zusatz.
+    const short = title.replace(/(\s*[-–:]\s*|\s+)(the\s+)?((game of the year|goty|definitive|complete|special|ultimate|deluxe|enhanced|gold|standard|legendary|anniversary)\s*)+(edition)?$/i, '').trim();
+    const same = (o) => o.source === g.source && (o.extId === g.ext_id || (g.source === 'igdb' && o.extId.split('-')[0] === g.ext_id.split('-')[0]));
+    const missing = new Set(); let options = [];
+    for (const term of new Set([title, short])) {
+      if (term.length < 2) continue;
+      const found = await searchAll(req.user, term); found.missing.forEach((m) => missing.add(m));
+      const own = found.hits.find((h) => h.options.some(same));
+      const pick = own?.options.length > 1 ? own : found.hits.find((h) => h.options.length > 1 && norm(plainTitle(h.title)) === norm(term));
+      if (pick) { options = pick.options; break; }
+    }
+    res.json({ options: options.filter((o) => o.source !== g.source || o.extId !== g.ext_id), missing: [...missing] });
   });
   /** Lädt die Spielelisten der Konsolen, eine je Aufruf, die bekannten zuerst. Die App ruft das auf, solange more gesetzt ist, und danach erst wieder nach einer Woche. */
   api.post('/search/prepare', async (req, res) => {
@@ -604,13 +624,13 @@ export function createApp({ db, sources, config }) {
   });
   /** Dasselbe Spiel auf einer anderen Plattform. Bewertung, Notizen und alles andere ziehen mit um. */
   api.put('/entries/:gameId/platform', async (req, res) => {
-    const g = await gameFor(req.user, req.params.gameId); const platform = intId(req.body?.platform);
+    const g = await gameFor(req.user, req.params.gameId); const b = req.body ?? {};
     const e = await entryOf(req.user.id, g.id) ?? fail(404, 'Dieses Spiel steht nicht in deiner Sammlung.');
-    if (g.source !== 'igdb') fail(400, 'Bei diesem Spiel lässt sich die Plattform nicht wechseln.');
-    const to = await ensureGame(req.user, { source: 'igdb', extId: `${g.ext_id.split('-')[0]}-${platform}` });
+    if (g.source === 'manual' || (!b.source && g.source !== 'igdb')) fail(400, 'Bei diesem Spiel lässt sich die Plattform so nicht wechseln.');
+    const to = await ensureGame(req.user, b.source ? b : { source: 'igdb', extId: `${g.ext_id.split('-')[0]}-${intId(b.platform)}` });
     if (to.id !== g.id) {
       if (await entryOf(req.user.id, to.id)) fail(409, `Die Fassung für ${to.platform} steht schon in deiner Sammlung.`);
-      await db.run('UPDATE app.entries SET game_id = ? WHERE id = ?', to.id, e.id);
+      await db.run('UPDATE app.entries SET game_id = ?, ach_unlocked = NULL, ach_total = NULL, ach_at = 0 WHERE id = ?', to.id, e.id);
       await db.run('UPDATE app.activity SET game_id = ? WHERE user_id = ? AND game_id = ?', to.id, req.user.id, g.id);
     }
     res.json({ gameId: to.id });

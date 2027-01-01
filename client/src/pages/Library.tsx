@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Check, Heart, LayoutGrid, List, Menu } from 'lucide-react';
+import { Check, Heart, LayoutGrid, List, Menu, SlidersHorizontal } from 'lucide-react';
 import { api, perfect, STATUS, useLoad, useProgressSync, type Entry, type Item, type Status } from '../api';
 import { Feed, type FeedData } from './Feed';
 import { useApp } from '../main';
@@ -16,6 +16,16 @@ const SORT: Record<string, [string, (a: Item, b: Item) => number]> = {
   liebling: ['Lieblingsspiele zuerst', (a, b) => Number(b.entry.favorite) - Number(a.entry.favorite) || a.game.title.localeCompare(b.game.title, 'de')],
   bewertung: ['Beste Bewertung', (a, b) => (b.entry.rating ?? 0) - (a.entry.rating ?? 0)],
 };
+
+const STARS: [string, string][] = [['5', '5 Sterne'], ['4', 'Ab 4 Sternen'], ['3', 'Ab 3 Sternen'], ['2', 'Ab 2 Sternen'], ['1', 'Ab 1 Stern'], ['ohne', 'Ohne Bewertung']];
+const ACHIEVEMENTS: Record<string, [string, (e: Entry) => boolean]> = {
+  alle: ['Komplett', (e) => perfect(e)],
+  teil: ['Teilweise', (e) => !!e.achievements?.unlocked && !perfect(e)],
+  keine: ['Noch keins', (e) => e.achievements?.unlocked === 0],
+  ohne: ['Keine Daten', (e) => !e.achievements],
+};
+const FILTERS = ['sterne', 'erfolge', 'plattform', 'tag', 'herz'];
+const platformOf = (i: Item) => i.game.platform ?? 'Keine Angabe';
 
 type View = 'kacheln' | 'liste';
 const VIEW_KEY = 'ansicht';
@@ -56,20 +66,32 @@ export function GameList({ items, tabs = TABS, base = true, from, onChange }: { 
   const picker = (item: Item) => onChange && <><button className="icon fav" aria-pressed={item.entry.favorite} disabled={moving.has(item.game.id)} aria-label={`${item.game.title} ist Lieblingsspiel`} title="Lieblingsspiel" onClick={() => change(item, { favorite: !item.entry.favorite })}><Heart size={19} /></button><select className="move" aria-label={`Liste für ${item.game.title}`} value={item.entry.status} disabled={moving.has(item.game.id)} onChange={(e) => change(item, { status: e.target.value as Status })}>
     {Object.entries(STATUS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></>;
   const tab = tabs.find((t) => t === params.get('liste')) ?? tabs[0];
-  const tag = params.get('tag') ?? ''; const q = params.get('q') ?? ''; const sort = SORT[params.get('sort') ?? ''] ? params.get('sort')! : 'neu';
-  const set = (k: string, v: string) => setParams((p) => { const n = new URLSearchParams(p); if (v) n.set(k, v); else n.delete(k); if (k === 'liste') n.delete('tag'); return n; }, { replace: true });
+  const [stars, got, platform, tag, heart] = FILTERS.map((k) => params.get(k) ?? ''); const active = FILTERS.filter((k) => params.get(k)).length;
+  const [open, setOpen] = useState(active > 0); const q = params.get('q') ?? ''; const sort = SORT[params.get('sort') ?? ''] ? params.get('sort')! : 'neu';
+  const set = (k: string, v: string) => setParams((p) => { const n = new URLSearchParams(p); if (v) n.set(k, v); else n.delete(k); return n; }, { replace: true });
+  const reset = () => setParams((p) => { const n = new URLSearchParams(p); ['q', ...FILTERS].forEach((k) => n.delete(k)); return n; }, { replace: true });
   const inTab = useMemo(() => items.filter((i) => i.entry.status === tab), [items, tab]);
-  const tags = useMemo(() => [...new Set(inTab.flatMap((i) => i.entry.tags))].sort((a, b) => a.localeCompare(b, 'de')), [inTab]);
-  const shown = inTab.filter((i) => (!tag || i.entry.tags.includes(tag)) && i.game.title.toLowerCase().includes(q.toLowerCase())).sort(SORT[sort][1]);
+  // Ein gewählter Filter gilt auch beim Wechsel der Liste weiter und bleibt deshalb immer auswählbar.
+  const choices = (all: string[], now: string) => [...new Set(now ? [...all, now] : all)].sort((a, b) => a.localeCompare(b, 'de')).map((x) => <option key={x}>{x}</option>);
+  const shown = inTab.filter((i) => (!tag || i.entry.tags.includes(tag)) && (!platform || platformOf(i) === platform) && (!heart || i.entry.favorite) && (!ACHIEVEMENTS[got] || ACHIEVEMENTS[got][1](i.entry))
+    && (!stars || (stars === 'ohne' ? !i.entry.rating : (i.entry.rating ?? 0) >= Number(stars))) && i.game.title.toLowerCase().includes(q.toLowerCase())).sort(SORT[sort][1]);
   return <>
     <div className="tabs">{tabs.map((t) => <button key={t} aria-pressed={t === tab} onClick={() => set('liste', t)}>
       {STATUS[t]}<span className="count">{items.filter((i) => i.entry.status === t).length}</span></button>)}</div>
     {inTab.length > 0 && <div className="filters">
       <input type="search" placeholder="In dieser Liste suchen" aria-label="In dieser Liste suchen" value={q} onChange={(e) => set('q', e.target.value)} />
-      <select aria-label="Nach Tag filtern" value={tag} onChange={(e) => set('tag', e.target.value)}><option value="">Alle Tags</option>{tags.map((t) => <option key={t}>{t}</option>)}</select>
+      <button aria-expanded={open} aria-controls="filter" onClick={() => setOpen(!open)}><SlidersHorizontal size={18} />Filter{active > 0 && <span className="badge">{active}</span>}</button>
       <div className="views" role="group" aria-label="Ansicht">{([['kacheln', 'Kachelansicht', LayoutGrid], ['liste', 'Listenansicht', List]] as const).map(([k, l, Icon]) => <button key={k} className="icon" aria-label={l} title={l} aria-pressed={view === k} onClick={() => choose(k)}><Icon size={20} /></button>)}</div>
       <select aria-label="Sortieren" value={sort} onChange={(e) => set('sort', e.target.value)}>{Object.entries(SORT).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</select>
     </div>}
+    {inTab.length > 0 && open && <div className="filter-box" id="filter">
+      <label>Bewertung<select value={stars} onChange={(e) => set('sterne', e.target.value)}><option value="">Alle</option>{STARS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+      <label>Achievements<select value={got} onChange={(e) => set('erfolge', e.target.value)}><option value="">Alle</option>{Object.entries(ACHIEVEMENTS).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</select></label>
+      <label>Plattform<select value={platform} onChange={(e) => set('plattform', e.target.value)}><option value="">Alle</option>{choices(inTab.map(platformOf), platform)}</select></label>
+      <label>Tag<select value={tag} onChange={(e) => set('tag', e.target.value)}><option value="">Alle</option>{choices(inTab.flatMap((i) => i.entry.tags), tag)}</select></label>
+      <button className="fav" aria-pressed={!!heart} onClick={() => set('herz', heart ? '' : '1')}><Heart size={18} />Lieblingsspiele</button>
+    </div>}
+    {inTab.length > 0 && (active > 0 || q) && <p className="filter-sum" role="status">{shown.length} von {inTab.length} {inTab.length === 1 ? 'Spiel' : 'Spielen'} <button className="link" onClick={reset}>Filter zurücksetzen</button></p>}
     {shown.length ? view === 'liste' ? <ul className="rows games">{shown.map((item) => { const { game, entry } = item; return <li key={game.id} className={perfect(entry) ? 'perfect' : ''}>
       <Link className="row-link" to={`/spiel/${game.id}${from ? `?von=${from}` : ''}`}><div className="mini"><Cover game={game} /></div>
         <div className="grow"><strong>{game.title}</strong><span className="muted">{[game.platform, ...entry.tags.slice(0, 3)].filter(Boolean).join(', ')}</span>{entry.achievements && <span className="muted">{entry.achievements.unlocked} von {entry.achievements.total} Achievements</span>}</div></Link>
@@ -78,7 +100,7 @@ export function GameList({ items, tabs = TABS, base = true, from, onChange }: { 
       : <ul className="grid">{shown.map((item) => { const { game, entry } = item; return <GameTile key={game.id} game={game} from={from} perfect={perfect(entry)} overlay={entry.favorite && <HeartMark />}>
       <div className="tile-meta">{entry.rating ? <Stars value={entry.rating} /> : <span className="muted">{game.platform ?? entry.tags[0] ?? ''}</span>}</div>{onChange && <MoveMenu item={item} busy={moving.has(game.id)} change={(c) => change(item, c)} />}
     </GameTile>; })}</ul>
-      : inTab.length ? <Empty title="Kein Treffer"><button onClick={() => setParams({ liste: tab }, { replace: true })}>Filter zurücksetzen</button></Empty>
+      : inTab.length ? <Empty title="Kein Treffer"><p>Zu deinen Filtern passt kein Spiel in dieser Liste.</p></Empty>
         : <Empty title={base ? EMPTY[tab] : 'Diese Liste ist leer'}>{base && <Link className="button primary" to={`/hinzufuegen?liste=${tab}`}>Spiel hinzufügen</Link>}</Empty>}
   </>;
 }

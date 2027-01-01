@@ -344,6 +344,15 @@ test('PlayStation und Switch: Suche je Konsole, Zugang erneuern, Spieldaten', as
   const mine = await add(c, { source: 'steam', extId: '620', status: 'playing' });
   assert.deepEqual((await find('portal 2')).hits[0].options.map((o) => o.entry), [{ gameId: mine, status: 'playing' }, null]);
   assert.deepEqual(portal[0].options.map((o) => o.name), ['PC (Steam)', 'PlayStation 3']);
+  // Die Plattform lässt sich auch bei Steam-Spielen wechseln, in beide Richtungen.
+  await c('PATCH', `/entries/${mine}`, { rating: 5 }); await db.run('UPDATE app.entries SET ach_unlocked = 1, ach_total = 2 WHERE game_id = ?', mine);
+  const [ps3] = (await c('GET', `/games/${mine}/versions`)).body.options; assert.equal(ps3.name, 'PlayStation 3');
+  const there = (await c('PUT', `/entries/${mine}/platform`, { source: ps3.source, extId: ps3.extId })).body.gameId;
+  const now = (await c('GET', `/games/${there}`)).body; assert.deepEqual([now.game.platform, now.entry.rating, now.entry.status, now.entry.achievements], ['PlayStation 3', 5, 'playing', null]);
+  assert.deepEqual((await c('GET', `/games/${there}/versions`)).body.options.map((o) => o.name), ['PC (Steam)']);
+  assert.equal((await c('PUT', `/entries/${there}/platform`, { source: 'steam', extId: '620' })).body.gameId, mine);
+  const own = await add(c, { source: 'manual', title: 'Portal 2', status: 'backlog' });
+  assert.equal((await c('PUT', `/entries/${own}/platform`, { source: 'steam', extId: '620' })).status, 400); await c('DELETE', `/entries/${own}`);
   // Ohne eigenen Schlüssel erscheinen Retro-Spiele ohne RetroAchievements.
   assert.ok((await find('chrono trigger')).hits[0].options.every((o) => o.source === 'igdb'));
   await find('x"; fields *;'); assert.ok(!state.igdb.includes('fields *'));
