@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { api, session } from './api';
 
 export const DESIGNS = [
   ['auto', 'Automatisch', 'Hell oder dunkel, wie dein Gerät'], ['hell', 'Hell', 'Das gewohnte Aussehen'], ['dunkel', 'Dunkel', 'Ruhig für den Abend'],
@@ -14,5 +15,37 @@ export function applyDesign(id: string) {
   listeners.forEach((l) => l());
 }
 export const useDesign = () => useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => now);
-/** Der Hintergrund des Neon-Designs, hinter dem ganzen Inhalt. */
-export const Scene = () => useDesign() === 'neon' ? <div className="scene" aria-hidden="true"><i className="neon-sky" /><i className="neon-sun" /><i className="neon-floor" /><i className="neon-horizon" /></div> : null;
+
+// Das eigene Hintergrundbild. Der Browser behält eine Kopie, damit es beim Öffnen sofort da ist.
+const PICTURE = 'hintergrund'; type Picture = { version: string; image: string } | null;
+const read = (): Picture => { try { return JSON.parse(localStorage.getItem(PICTURE) ?? 'null'); } catch { return null; } };
+let picture = session.get() ? read() : null;
+export function applyPicture(next: Picture) {
+  picture = next; document.documentElement.toggleAttribute('data-bild', !!next);
+  try { if (next) localStorage.setItem(PICTURE, JSON.stringify(next)); else localStorage.removeItem(PICTURE); } catch { /* dann lädt es beim nächsten Öffnen neu */ }
+  listeners.forEach((l) => l());
+}
+if (picture) document.documentElement.toggleAttribute('data-bild', true);
+/** Gleicht das Bild mit dem Konto ab und lädt es nur, wenn sich dort etwas geändert hat. */
+export async function syncPicture(version: string | null) {
+  if (version === (picture?.version ?? null)) return;
+  if (!version) return applyPicture(null);
+  const { image } = await api<{ image: string | null }>('GET', '/me/background'); applyPicture(image ? { version, image } : null);
+}
+export const usePicture = () => useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => picture);
+const LONG = 1920; const LIMIT = 900000;
+/** Verkleinert das gewählte Bild im Browser. Aufnahmeort und andere Bilddaten fallen dabei weg. */
+export async function shrink(file: File) {
+  const source = await createImageBitmap(file); const f = Math.min(1, LONG / Math.max(source.width, source.height));
+  const canvas = document.createElement('canvas'); canvas.width = Math.max(1, Math.round(source.width * f)); canvas.height = Math.max(1, Math.round(source.height * f));
+  const c = canvas.getContext('2d')!; c.imageSmoothingQuality = 'high'; c.fillStyle = '#1f1e27'; c.fillRect(0, 0, canvas.width, canvas.height); c.drawImage(source, 0, 0, canvas.width, canvas.height);
+  let image = ''; for (const quality of [0.86, 0.75, 0.62, 0.48, 0.3]) { image = canvas.toDataURL('image/jpeg', quality); if (image.length <= LIMIT) break; }
+  return image;
+}
+
+/** Der Hintergrund hinter dem ganzen Inhalt: das eigene Bild oder die Szene des Neon-Designs. */
+export function Scene() {
+  const design = useDesign(); const own = usePicture();
+  if (own) return <div className="scene" aria-hidden="true"><img className="own-picture" src={own.image} alt="" /></div>;
+  return design === 'neon' ? <div className="scene" aria-hidden="true"><i className="neon-sky" /><i className="neon-sun" /><i className="neon-floor" /><i className="neon-horizon" /></div> : null;
+}

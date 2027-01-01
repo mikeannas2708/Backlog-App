@@ -413,6 +413,17 @@ test('Profilbild: nur echte JPEGs, für Freunde sichtbar, entfernbar', async () 
   assert.equal((await b('GET', '/friends')).body.friends[0].avatar, null);
 });
 
+test('Hintergrundbild: nur für das eigene Konto, große Bilder erlaubt, entfernbar', async () => {
+  await db.run('DELETE FROM app.attempts'); const [a, b] = [await user(), await user()];
+  const url = (size) => `data:image/jpeg;base64,/9j/${'A'.repeat(size)}`;
+  assert.equal((await a('GET', '/me')).body.background, null); assert.equal((await a('GET', '/me/background')).body.image, null);
+  for (const image of [null, 'x', 'https://example.com/a.jpg', url(900000)]) assert.equal((await a('PUT', '/me/background', { image })).status, 400);
+  const { background } = (await a('PUT', '/me/background', { image: url(800000) })).body;
+  assert.equal((await a('GET', '/me')).body.background, background); assert.equal((await a('GET', '/me/background')).body.image, url(800000));
+  assert.equal((await b('GET', '/me/background')).body.image, null);
+  await a('DELETE', '/me/background'); assert.equal((await a('GET', '/me')).body.background, null); assert.equal((await a('GET', '/me/background')).body.image, null);
+});
+
 test('PlayStation und Switch: Suche je Konsole, Zugang erneuern, Spieldaten', async () => {
   await db.run('DELETE FROM app.attempts');
   const c = await user();

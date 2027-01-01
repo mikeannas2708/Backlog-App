@@ -2,6 +2,11 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.35.0 (2027-01-01)
+
+- Neu: Im Konto fügst du unter „Design“ ein eigenes Hintergrundbild ein. Es gilt auf jedem Gerät und lässt sich mit allen Designs kombinieren.
+- Nur du siehst dein Hintergrundbild. Nach dem Abmelden verschwindet es vom Gerät.
+
 ## 1.34.0 (2027-01-01)
 
 - Zur Auswahl stehen jetzt fünf Designs: Automatisch, Hell, Dunkel, Handheld und Neon. Wer ein anderes gewählt hatte, sieht wieder „Automatisch“.

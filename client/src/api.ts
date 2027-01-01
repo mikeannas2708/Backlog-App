@@ -25,7 +25,7 @@ export type Achievement = {
   unlocked: boolean | null; unlockedAt: number | null; missable: { official: boolean; mine: boolean; friends: string[]; guide: { title: string; url: string } | null };
 };
 export type Me = {
-  design: string | null;
+  design: string | null; background: string | null;
   bio: string; id: number; email: string; username: string; steamId: string | null; hasSteamKey: boolean; raUser: string | null; hasRaKey: boolean; hasRecovery: boolean;
   inviteCode: string | null; share: { backlog: boolean; done: boolean; wishlist: boolean }; badges: { recommendations: number; requests: number };
 };

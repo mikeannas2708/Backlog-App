@@ -89,13 +89,14 @@ export function createApp({ db, sources, config }) {
 
   const api = express.Router();
   app.use('/api', api);
-  api.use(express.json({ limit: '100kb' }));
+  const small = express.json({ limit: '100kb' }); const large = express.json({ limit: '1mb' });
+  api.use((req, res, next) => (req.method === 'PUT' && req.path === '/me/background' ? large : small)(req, res, next));
   api.use(async (req, res, next) => { res.set('Cache-Control', 'no-store'); await ready(); next(); });
 
   // ---------- Konto ----------
   const publicUser = (u) => ({
     id: u.id, email: u.email, username: u.username, steamId: u.steam_id, hasSteamKey: !!u.steam_key,
-    design: u.design, bio: u.bio, raUser: u.ra_user, hasRaKey: !!u.ra_key, hasRecovery: !!u.recovery_hash,
+    design: u.design, background: u.background, bio: u.bio, raUser: u.ra_user, hasRaKey: !!u.ra_key, hasRecovery: !!u.recovery_hash,
     share: { backlog: !!u.share_backlog, done: !!u.share_done, wishlist: !!u.share_wishlist },
   });
   const newPassword = (v) => {
@@ -259,13 +260,27 @@ export function createApp({ db, sources, config }) {
   });
 
   /** Die App schickt ein fertig zugeschnittenes JPEG. Alles andere wird abgelehnt, auch wenn es sich nur so nennt. */
-  api.put('/me/avatar', async (req, res) => {
-    const image = req.body?.image; const data = typeof image === 'string' && image.length <= 90000 ? image.match(/^data:image\/jpeg;base64,([A-Za-z0-9+/]+={0,2})$/)?.[1] : null;
+  const jpeg = (image, max) => {
+    const data = typeof image === 'string' && image.length <= max ? image.match(/^data:image\/jpeg;base64,([A-Za-z0-9+/]+={0,2})$/)?.[1] : null;
     if (!data || Buffer.from(data, 'base64').subarray(0, 3).toString('hex') !== 'ffd8ff') fail(400, 'Dieses Bild lässt sich nicht verwenden.');
+    return image;
+  };
+  api.put('/me/avatar', async (req, res) => {
+    const image = jpeg(req.body?.image, 90000);
     await db.run('INSERT INTO app.avatars VALUES (?,?) ON CONFLICT (user_id) DO UPDATE SET image = excluded.image', req.user.id, image);
     res.json({ ok: true });
   });
   api.delete('/me/avatar', async (req, res) => { await db.run('DELETE FROM app.avatars WHERE user_id = ?', req.user.id); res.json({ ok: true }); });
+  // Das Hintergrundbild sieht nur, wem es gehört.
+  api.get('/me/background', async (req, res) => { res.json({ image: (await db.get('SELECT image FROM app.backgrounds WHERE user_id = ?', req.user.id))?.image ?? null }); });
+  api.put('/me/background', async (req, res) => {
+    const image = jpeg(req.body?.image, 900000); const background = Date.now().toString(36);
+    await db.run('INSERT INTO app.backgrounds VALUES (?,?) ON CONFLICT (user_id) DO UPDATE SET image = excluded.image', req.user.id, image);
+    await db.run('UPDATE app.users SET background = ? WHERE id = ?', background, req.user.id); res.json({ background });
+  });
+  api.delete('/me/background', async (req, res) => {
+    await db.run('UPDATE app.users SET background = NULL WHERE id = ?', req.user.id); await db.run('DELETE FROM app.backgrounds WHERE user_id = ?', req.user.id); res.json({ ok: true });
+  });
 
   /** Rückkehr von der Steam-Anmeldung (OpenID). Steam bestätigt damit nur die Steam-ID, ein Passwort sieht die App nie. */
   api.post('/me/steam', async (req, res) => {
