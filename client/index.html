@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="light dark">
   <meta name="description" content="Dein Videospiel-Backlog mit Bewertungen, Achievements, Freunden und Wishlist.">
   <link rel="icon" href="%BASE_URL%icon.svg" type="image/svg+xml">
-  <script>try { const d = localStorage.getItem('design'); if (d && d !== 'auto') document.documentElement.dataset.theme = d; } catch { /* Standard */ }</script>
+  <script>try { const d = localStorage.getItem('design'); if (['hell', 'dunkel', 'handheld', 'neon'].includes(d)) document.documentElement.dataset.theme = d; } catch { /* Standard */ }</script>
   <title>Backlog/Spielesammlung</title>
 </head>
 <body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body>

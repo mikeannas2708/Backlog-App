@@ -2,6 +2,10 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.34.0 (2027-01-01)
+
+- Zur Auswahl stehen jetzt fünf Designs: Automatisch, Hell, Dunkel, Handheld und Neon. Wer ein anderes gewählt hatte, sieht wieder „Automatisch“.
+
 ## 1.33.1 (2027-01-01)
 
 - Im Design Neon steht der Hintergrund jetzt still, und die Rahmen leuchten etwas schwächer.

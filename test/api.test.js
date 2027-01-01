@@ -395,7 +395,7 @@ test('Medaillen und Profil: Fortschritt kommt gesammelt, Freunde sehen dasselbe 
 
 test('Design: wird im Konto gespeichert, nur gültige Namen', async () => {
   await db.run('DELETE FROM app.attempts'); const c = await user(); assert.equal((await c('GET', '/me')).body.design, null);
-  await c('PATCH', '/me', { design: 'galaxy' }); assert.equal((await c('GET', '/me')).body.design, 'galaxy');
+  await c('PATCH', '/me', { design: 'neon' }); assert.equal((await c('GET', '/me')).body.design, 'neon');
   assert.equal((await c('PATCH', '/me', { design: '"><b>' })).status, 400); await c('PATCH', '/me', { design: null }); assert.equal((await c('GET', '/me')).body.design, null);
 });
 

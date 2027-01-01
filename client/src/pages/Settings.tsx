@@ -2,7 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, Gamepad2, KeyRound, LifeBuoy, Palette, Trash2, Trophy } from 'lucide-react';
 import { api } from '../api';
-import { applyDesign, DESIGNS, isAnime, MiniGirl, useDesign } from '../design';
+import { applyDesign, DESIGNS, useDesign } from '../design';
 import { useApp } from '../main';
 import { startSteam } from '../steam';
 import { Dialog, ErrorNote, Section } from '../ui';
@@ -18,7 +18,7 @@ function Form({ children, onSave, button = 'Speichern' }: { children: ReactNode;
 }
 const Ext = ({ href, children }: { href: string; children: ReactNode }) => <a href={href} target="_blank" rel="noreferrer">{children}</a>;
 
-const Mini = ({ id }: { id: string }) => <span className="mini-page" data-theme={id}><b /><i /><i className="short" /><em />{isAnime(id) && <MiniGirl />}</span>;
+const Mini = ({ id }: { id: string }) => <span className="mini-page" data-theme={id}><b /><i /><i className="short" /><em /></span>;
 function Designs() {
   const { say } = useApp(); const chosen = useDesign();
   const pick = async (id: string) => { const before = chosen; applyDesign(id); try { await api('PATCH', '/me', { design: id === 'auto' ? null : id }); } catch (e) { applyDesign(before); say((e as Error).message); } };
