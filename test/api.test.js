@@ -231,6 +231,14 @@ test('Patch Notes passen zur Version', async () => {
   assert.equal((await fs.readFile('CHANGELOG.md', 'utf8')).match(/^## (\S+) \(\d{4}-\d\d-\d\d\)$/m)?.[1], version);
 });
 
+test('CSV-Titel zuordnen: genau, ähnlich, unbekannt', async () => {
+  const c = await user();
+  await add(c, { source: 'steam', extId: '620', status: 'done' });
+  const r = await c('POST', '/steam/titles', { titles: ['PORTAL™ 2', 'Hollow', 'Gibt es nicht', '™'] });
+  assert.deepEqual(r.body.map((x) => [x.game?.title ?? null, x.exact, x.game?.have ?? null]), [['Portal 2', true, 'done'], ['Hollow Knight', false, null], [null, false, null], [null, false, null]]);
+  for (const titles of [[], 'x', Array(41).fill('a'), [5]]) assert.equal((await c('POST', '/steam/titles', { titles })).status, 400);
+});
+
 test('Feed: Änderungen von Freunden, nur Geteiltes, ohne Wiederholungen', async () => {
   await db.run('DELETE FROM app.attempts'); // Die Tests legen mehr Konten an, als ein Anschluss pro Stunde darf.
   const [a, b, x] = [await user(), await user(), await user()];

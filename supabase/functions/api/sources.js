@@ -14,7 +14,7 @@ const decode = (s = '') => s.replace(/<[^>]+>/g, ' ')
   .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 const https = (u) => (typeof u === 'string' ? u.replace(/^http:/, 'https:') : null);
 const noRaUser = (user) => `RetroAchievements kennt den Nutzernamen „${user}“ nicht. Prüfe die Schreibweise im Konto.`;
-const norm = (s) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, ' ').trim();
+const norm = (s) => s.replace(/[™®©]/g, '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, ' ').trim();
 
 /** Steams Schlagwort-Nummern für die Genres, benannt wie im deutschen Shop. */
 const GENRE_TAGS = new Map(Object.entries({
@@ -98,6 +98,24 @@ export function makeSources({ fetch = globalThis.fetch, cc = 'de', lang = 'germa
         games.push({ id: String(a.appid), title: a.name, cover: `${STEAM_ASSETS}/${a.appid}/library_600x900.jpg`, header: `${STEAM_ASSETS}/${a.appid}/header.jpg`, thumb: `${STEAM_ASSETS}/${a.appid}/capsule_231x87.jpg`, genres: [], gone: true });
       }
       return games;
+    },
+
+    /** Ordnet Titeln Steam-Spiele zu. Passt keiner genau, kommt das erste Spiel, das so anfängt, mit exact: false. */
+    async steamByTitles(titles, search) {
+      const found = new Array(titles.length).fill(null); let next = 0;
+      await Promise.all(Array.from({ length: 6 }, async () => {
+        while (next < titles.length) {
+          const i = next++; const want = norm(titles[i]);
+          if (!want) continue;
+          // Alleinstehende Striche und Markenzeichen bringen die Steam-Suche aus dem Tritt.
+          const hits = await search(titles[i].replace(/[™®©]/g, '').replace(/\s[-–—]+\s/g, ' ').replace(/\s+/g, ' ').trim());
+          const same = hits.filter((h) => norm(h.title) === want);
+          found[i] = { exact: same.length > 0, ids: (same.length ? same : hits.filter((h) => norm(h.title).startsWith(`${want} `))).slice(0, 4).map((h) => h.extId) };
+        }
+      }));
+      const ids = [...new Set(found.flatMap((f) => f?.ids ?? []))];
+      const games = new Map((ids.length ? await this.steamApps(ids) : []).map((g) => [g.id, g]));
+      return titles.map((title, i) => { const id = found[i]?.ids.find((x) => games.has(x)); return { title, exact: !!id && found[i].exact, game: id ? games.get(id) : null }; });
     },
 
     /** Preise für viele Spiele in einer Anfrage. Steam erlaubt das nur mit filters=price_overview. */

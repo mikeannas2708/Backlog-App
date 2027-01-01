@@ -322,9 +322,10 @@ export function createApp({ db, sources, config }) {
     } catch { return false; }
   }
 
+  const searchSteam = (term) => cached(`s:${term.toLowerCase()}`, HOUR, () => sources.steamSearch(term));
   api.get('/search/steam', async (req, res) => {
     const term = str(req.query.q, 100, 'Der Suchbegriff');
-    res.json(term.length < 2 ? [] : await cached(`s:${term.toLowerCase()}`, HOUR, () => sources.steamSearch(term)));
+    res.json(term.length < 2 ? [] : await searchSteam(term));
   });
   const needRaKey = (u) => raKey(u) ?? fail(400, 'Hinterlege zuerst deinen RetroAchievements-Schlüssel in den Einstellungen.');
   api.get('/search/ra/consoles', async (req, res) => {
@@ -383,10 +384,20 @@ export function createApp({ db, sources, config }) {
     if (!Array.isArray(v) || !v.length || v.length > max || !v.every((x) => /^[1-9]\d{0,9}$/.test(String(x)) && Number(x) < 2 ** 32)) fail(400, 'Diese Spieleliste ist ungültig.');
     return [...new Set(v.map(String))];
   };
+  const ownedSteam = async (userId) => new Map((await db.all("SELECT g.ext_id, e.status FROM app.entries e JOIN app.games g ON g.id = e.game_id WHERE e.user_id = ? AND g.source = 'steam'", userId)).map((x) => [x.ext_id, x.status]));
+  const ownedJson = (g, have) => ({ extId: g.id, title: g.title, thumb: g.thumb, gone: !!g.gone, have: have.get(g.id) ?? null });
   api.post('/steam/library', async (req, res) => {
     const games = await sources.steamApps(appidList(req.body?.appids, 1000));
-    const have = new Map((await db.all("SELECT g.ext_id, e.status FROM app.entries e JOIN app.games g ON g.id = e.game_id WHERE e.user_id = ? AND g.source = 'steam'", req.user.id)).map((x) => [x.ext_id, x.status]));
-    res.json(games.map((g) => ({ extId: g.id, title: g.title, thumb: g.thumb, gone: !!g.gone, have: have.get(g.id) ?? null })));
+    const have = await ownedSteam(req.user.id);
+    res.json(games.map((g) => ownedJson(g, have)));
+  });
+  /** Für CSV-Dateien ohne Steam-Nummern. */
+  api.post('/steam/titles', async (req, res) => {
+    const titles = req.body?.titles;
+    if (!Array.isArray(titles) || !titles.length || titles.length > 40) fail(400, 'Diese Titelliste ist ungültig.');
+    const list = await sources.steamByTitles(titles.map((t) => str(t, 200, 'Ein Titel')), searchSteam);
+    const have = await ownedSteam(req.user.id);
+    res.json(list.map((x) => ({ title: x.title, exact: x.exact, game: x.game && ownedJson(x.game, have) })));
   });
   /** Titel und Bilder kommen immer frisch von Steam, nie vom Browser, weil sich alle Nutzer die Spieldaten teilen. */
   api.post('/steam/import', async (req, res) => {

@@ -1,11 +1,11 @@
 {
   "name": "speicherstand",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "private": true,
   "type": "module",
   "description": "Videospiel-Backlog mit Bewertungen, Achievements, Freunden und Wishlist",
   "engines": {
-    "node": ">=22.13"
+    "node": ">=22.18"
   },
   "scripts": {
     "dev": "vite",

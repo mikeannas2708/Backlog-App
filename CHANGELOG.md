@@ -2,6 +2,11 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.9.0 (2027-01-01)
+
+- Neu: Du kannst Steam-Spiele auch aus einer CSV-Datei importieren. Es reicht eine Spalte mit Steam-Nummern oder Spieltiteln.
+- Titel, die bei Steam etwas anders heißen, zeigt die App zur Kontrolle an, bevor du sie importierst.
+
 ## 1.8.0 (2027-01-01)
 
 - Neu: Die Startseite zeigt, welche Spiele deine Freunde eintragen, durchspielen, verschieben und bewerten.
