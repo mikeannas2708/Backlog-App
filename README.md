@@ -16,7 +16,7 @@ Jede Änderung auf `main` wird getestet und die Oberfläche automatisch veröffe
 
 ## Gut zu wissen
 
-- **Verpassbare Achievements:** RetroAchievements liefert diese Angabe mit. Steam nicht, dort markierst du sie selbst. Freunde sehen deine Markierungen.
+- **Verpassbare Achievements:** RetroAchievements liefert diese Angabe mit. Für bekannte Steam-Spiele steht sie mit Quelle in `supabase/functions/api/listed.js`, bei den übrigen wertet die App Achievement-Guides der Community aus (`supabase/functions/api/missable.js`, je Spiel höchstens alle 60 Tage), den Rest markierst du selbst. Freunde sehen deine Markierungen.
 - **DLCs:** Welche Achievements zu einem DLC gehören, kommt von Steam, sofern das Studio es eingetragen hat. Für einige Spiele steht es in `supabase/functions/api/sets.js`, sonst ordnen die Nutzer selbst zu. Welche DLCs jemand besitzt, gibt Steam nicht öffentlich heraus, deshalb lässt sich die eigene Kaufübersicht einfügen.
 - **RetroAchievements** braucht deinen kostenlosen API-Schlüssel (im Konto eintragen). Steam braucht keinen: Den eigenen Fortschritt liest die App nach „Mit Steam verbinden“ aus dem öffentlichen Profil. Ändert Steam diese Seite, muss `steamUnlockedPublic` in `sources.js` angepasst werden.
 - **Suche:** Sie fragt Steam, RetroAchievements und die Spieledatenbank IGDB gleichzeitig. Die Spielelisten von RetroAchievements liegen in der eigenen Datenbank und werden wöchentlich erneuert. Der Zugang zu IGDB (kostenlos, über ein Twitch-Konto) steht als `IGDB_CLIENT_ID` und `IGDB_CLIENT_SECRET` in den Secrets der Supabase-Funktion. Fehlt er, findet die Suche nur Spiele von Steam und RetroAchievements.

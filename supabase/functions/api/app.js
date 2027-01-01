@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import { listedMissable } from './listed.js';
 import crypto from 'node:crypto';
 import express from 'express';
 import { checkPassword, hashPassword, hashRecoveryCode, makeLimiter, makeSessions, makeVault, newRecoveryCode } from './auth.js';
@@ -736,11 +737,12 @@ export function createApp({ db, sources, config }) {
 
     if (unlocked && items.length) await saveProgress(owner.id, g.id, items.filter((a) => unlocked.has(a.id)).length, items.length);
 
-    const marks = await db.all('SELECT user_id, ach_id FROM app.missable WHERE game_id = ?', g.id);
-    const mine = new Set(marks.filter((m) => m.user_id === u.id).map((m) => m.ach_id));
+    const marks = await db.all('SELECT user_id, ach_id, no FROM app.missable WHERE game_id = ?', g.id);
+    const mine = new Set(marks.filter((m) => m.user_id === u.id && !m.no).map((m) => m.ach_id)); const denied = new Set(marks.filter((m) => m.user_id === u.id && m.no).map((m) => m.ach_id));
+    const hinted = new Map(); for (const h of hintsOf(g)) for (const a of h.ids) if (!hinted.has(a) && !denied.has(a)) hinted.set(a, { title: h.title, url: h.url });
     const names = new Map(marks.length ? (await friendsOf(u.id)).map((f) => [f.id, f.username]) : []);
     const byFriend = new Map();
-    for (const m of marks) if (names.has(m.user_id)) byFriend.set(m.ach_id, [...(byFriend.get(m.ach_id) ?? []), names.get(m.user_id)]);
+    for (const m of marks) if (!m.no && names.has(m.user_id)) byFriend.set(m.ach_id, [...(byFriend.get(m.ach_id) ?? []), names.get(m.user_id)]);
     // Eigene Zuordnung zu einem DLC zuerst, dann die mitgelieferte, dann die von Freunden.
     const official = items.some((a) => a.set?.official); let dlcs = []; const own = new Map(); const theirs = new Map();
     if (g.source === 'steam' && items.length && !official) {
@@ -755,13 +757,27 @@ export function createApp({ db, sources, config }) {
       const s = pick && named.has(pick) ? { dlc: pick, name: named.get(pick) } : a.set; return s ? { dlc: s.dlc, name: s.name } : null;
     };
     res.json({
-      assign: dlcs.length > 0, state: items.length ? 'ok' : 'none', progress, message: progress === 'failed' && !friend ? problem : undefined,
+      scan: g.source === 'steam' && items.length > 0 && scanDue(g), assign: dlcs.length > 0, state: items.length ? 'ok' : 'none', progress, message: progress === 'failed' && !friend ? problem : undefined,
       items: items.map(({ missable, ...a }) => ({
         ...a, set: setOf(a), unlocked: unlocked ? unlocked.has(a.id) : null, unlockedAt: unlocked?.get(a.id) ?? null,
-        missable: { official: !!missable, mine: mine.has(a.id), friends: byFriend.get(a.id) ?? [] },
+        missable: { official: !!missable, mine: mine.has(a.id), friends: byFriend.get(a.id) ?? [], guide: hinted.get(a.id) ?? null },
       })),
     });
   });
+  const hintsOf = (g) => (g.source !== 'steam' ? [] : listedMissable(g.ext_id) ?? JSON.parse(g.hints ?? '[]'));
+  const scanDue = (g) => !listedMissable(g.ext_id) && g.hints_at < Date.now() - 60 * 24 * HOUR && g.hints_try < Date.now() - HOUR;
+  /** Wertet Guides zu einem Spiel aus, für alle Nutzer zusammen nur alle 60 Tage und nie mehr als ein Spiel je Minute. */
+  api.post('/games/:id/missable-scan', async (req, res) => {
+    const g = await gameFor(req.user, req.params.id);
+    if (g.source !== 'steam' || !scanDue(g) || (await db.get('SELECT count(*)::int AS n FROM app.games WHERE hints_try > ?', Date.now() - 60e3)).n >= 1) return res.json({ changed: false });
+    await db.run('UPDATE app.games SET hints_try = ? WHERE id = ?', Date.now(), g.id);
+    try {
+      const hints = await sources.steamMissable(g.ext_id);
+      await db.run('UPDATE app.games SET hints = ?, hints_at = ? WHERE id = ?', JSON.stringify(hints), Date.now(), g.id);
+      res.json({ changed: hints.length > 0 });
+    } catch (e) { console.error('Guides:', e.message); res.json({ changed: false }); }
+  });
+
   // ---------- DLCs ----------
   const dlcsOf = async (g) => {
     if (!['steam', 'igdb'].includes(g.source)) return [];
@@ -807,7 +823,9 @@ export function createApp({ db, sources, config }) {
     const ach = str(req.body?.achievementId, 200, 'Das Achievement');
     const items = JSON.parse((await db.get('SELECT items FROM app.achievement_cache WHERE game_id = ?', g.id))?.items ?? '[]');
     if (!items.some((a) => a.id === ach)) fail(404, 'Dieses Achievement gibt es nicht.');
-    if (req.body.on) await db.run('INSERT INTO app.missable VALUES (?,?,?) ON CONFLICT DO NOTHING', req.user.id, g.id, ach);
+    const on = !!req.body.on;
+    // Wer der Angabe eines Guides widerspricht, sieht sie nicht mehr.
+    if (on || hintsOf(g).some((h) => h.ids.includes(ach))) await db.run('INSERT INTO app.missable (user_id, game_id, ach_id, no) VALUES (?,?,?,?) ON CONFLICT (user_id, game_id, ach_id) DO UPDATE SET no = excluded.no', req.user.id, g.id, ach, !on);
     else await db.run('DELETE FROM app.missable WHERE user_id = ? AND game_id = ? AND ach_id = ?', req.user.id, g.id, ach);
     res.json({ ok: true });
   });

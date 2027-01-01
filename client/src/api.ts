@@ -22,7 +22,7 @@ export type SearchHit = { title: string; cover: string | null; year: number | nu
 export type Achievement = {
   set: { dlc: string | null; name: string } | null;
   id: string; title: string; desc: string; icon: string | null; hidden: boolean; percent: number | null; points?: number;
-  unlocked: boolean | null; unlockedAt: number | null; missable: { official: boolean; mine: boolean; friends: string[] };
+  unlocked: boolean | null; unlockedAt: number | null; missable: { official: boolean; mine: boolean; friends: string[]; guide: { title: string; url: string } | null };
 };
 export type Me = {
   bio: string; id: number; email: string; username: string; steamId: string | null; hasSteamKey: boolean; raUser: string | null; hasRaKey: boolean; hasRecovery: boolean;

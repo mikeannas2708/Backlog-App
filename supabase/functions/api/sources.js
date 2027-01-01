@@ -2,6 +2,7 @@
 
 export class SourceError extends Error {}
 
+import { guideHits, readGuide } from './missable.js';
 import { withSets } from './sets.js';
 
 const STORE = 'https://store.steampowered.com';
@@ -290,6 +291,23 @@ export function makeSources({ igdb, ggdeals, fetch = globalThis.fetch, cc = 'de'
       const [g] = await askIgdb(`fields ${part('dlcs')},${part('expansions')}; where id = ${id};`);
       return [...g?.expansions ?? [], ...g?.dlcs ?? []].filter((x) => x.name && (!x.platforms || x.platforms.includes(platform)))
         .map((x) => ({ id: String(x.id), name: x.name, at: x.first_release_date ? x.first_release_date * 1000 : null, url: null })).sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity));
+    },
+    /** Achievements, die Guides der Steam-Community als verpassbar nennen. Höchstens vier Seiten je Spiel und mit Pausen, sonst sperrt Steam kurz. */
+    async steamMissable(appid, pause = 5000) {
+      const page = async (path) => {
+        let res; try { res = await fetch(`${COMMUNITY}/${path}`, { signal: AbortSignal.timeout(15000), headers: { 'User-Agent': 'Backlog-Spielesammlung/1.0' } }); } catch { throw new SourceError('Steam ist gerade nicht erreichbar.'); }
+        if (!res.ok) throw new SourceError(`Steam hat mit Fehler ${res.status} geantwortet.`);
+        return res.text();
+      };
+      const d = await getJson(`${API}/IPlayerService/GetGameAchievements/v1/?${new URLSearchParams({ appid, language: 'english' })}`, 'Steam');
+      const names = new Map((d.response?.achievements ?? []).map((a) => [a.internal_name, a.localized_name ?? ''])); const out = [];
+      for (const g of guideHits(await page(`app/${appid}/guides/?searchText=missable+achievement&browsefilter=toprated&l=english`)).slice(0, 2)) {
+        await new Promise((r) => { setTimeout(r, pause); });
+        let html; try { html = await page(`sharedfiles/filedetails/?id=${g.id}&l=english`); } catch (e) { if (out.length) break; throw e; }
+        const ids = readGuide(html, names);
+        if (ids.length) out.push({ title: g.title, url: `${COMMUNITY}/sharedfiles/filedetails/?id=${g.id}`, ids });
+      }
+      return out;
     },
     /** Die Achievement-Gruppen, die das Studio bei Steam eingetragen hat. null, wenn es nur eine gibt. */
     steamSets(d) {

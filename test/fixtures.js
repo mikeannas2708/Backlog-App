@@ -5,6 +5,8 @@ const steam = {
   367520: ['Hollow Knight', ['Action', 'Abenteuer', 'Indie'], 1479, 1479, 0, 'Erkunde ein riesiges, verfallenes Königreich voller Insekten und Helden.'],
 };
 const priceOf = (id) => ({ currency: 'EUR', initial: steam[id][2], final: steam[id][3], discount_percent: steam[id][4] });
+export const guide = `<div class="subSectionTitle">Story</div><div class="subSectionDesc"><b>Weckruf</b><br>You can&#39;t miss this one. Not missable.<br><br>Mondschein <i>(Missable)</i><br>Look up at the end.<br>
+  In the finale you get Party für einen as well.</div><div class="subSectionTitle">Missable</div><div class="subSectionDesc">- Party für einen<br>Find the room.</div><div class="commentthread_area">Weckruf is missable</div>`;
 export const calls = [];
 export const state = { down: false, passes: 0 };
 
@@ -83,6 +85,8 @@ export async function fakeFetch(url, init) {
   if (u.pathname.includes('GetPlayerAchievements')) return json({ playerstats: { success: true, achievements: [{ apiname: 'ACH.WAKE_UP', achieved: 1, unlocktime: 1700000000 }, { apiname: 'ACH.PARTY', achieved: 0, unlocktime: 0 }] } });
   if (u.hostname === 'steamcommunity.com') {
     if (u.pathname === '/openid/login') return new Response(`ns:http://specs.openid.net/auth/2.0\nis_valid:${new URLSearchParams(init.body).get('openid.sig') === 'echt'}\n`);
+    if (u.pathname.includes('/guides/')) return new Response(state.limit ? 'x' : '<a href="/sharedfiles/filedetails/?id=11"><div class="workshopItemTitle">100% Achievement Guide</div></a><a href="/sharedfiles/filedetails/?id=12"><div class="workshopItemTitle">Funny pictures</div></a>', { status: state.limit ? 429 : 200 });
+    if (u.pathname.includes('filedetails')) return new Response(guide);
     const [, steamid, appid] = u.pathname.match(/^\/profiles\/(\d+)\/stats\/(\d+)\//);
     if (steamid.endsWith('9')) return new Response('<html>Profil</html>');
     const open = !steamid.endsWith('0');

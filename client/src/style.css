@@ -154,3 +154,4 @@ dialog { border: 0; border-radius: 14px; padding: 0; background: var(--bg); colo
 .games li.perfect { position: relative; } .sparkles.in-row { inset: 2px; border-radius: 8px; } .in-row svg { margin: -9px 0 0 -9px; fill: #f2ae1c; filter: drop-shadow(0 0 4px #ffc933); }
 .sparkles.in-row::before { background: linear-gradient(105deg, transparent 42%, #ffd65c4d 47%, #ffe08ab3 50%, #ffd65c4d 53%, transparent 58%); }
 .trailer iframe { width: 100%; height: 100%; border: 0; border-radius: inherit; display: block; }
+.miss-label a { color: inherit; } .achs li.miss { box-shadow: inset 5px 0 0 var(--gold); }

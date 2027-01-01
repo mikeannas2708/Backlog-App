@@ -2,6 +2,11 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.29.0 (2027-01-01)
+
+- Neu: Verpassbare Achievements werden auch bei Steam-Spielen automatisch markiert, zum Beispiel bei The Witcher 3, Fallout 4, Dark Souls III und Black Myth: Wukong. Bei anderen Spielen sucht die App in den Achievement-Guides der Steam-Community. Der Guide ist verlinkt, und falsche Angaben blendest du mit „Stimmt nicht“ aus.
+- Verpassbare Achievements heben sich in der Liste deutlicher ab.
+
 ## 1.28.0 (2027-01-01)
 
 - Neu: Komplett gemeisterte Spiele funkeln auch in der Listenansicht.

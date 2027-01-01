@@ -191,8 +191,8 @@ function SteamApps({ close, done }: { close: () => void; done: () => void }) {
     <ErrorNote text={problem} /><button className="primary" disabled={busy}>Übernehmen</button></form></Dialog>;
 }
 
-type AchData = { assign?: boolean; state: 'ok' | 'none' | 'needs_ra_key' | 'unavailable'; progress?: 'ok' | 'not_connected' | 'private' | 'failed'; message?: string; items: Achievement[] };
-const isMiss = (a: Achievement) => a.missable.official || a.missable.mine || a.missable.friends.length > 0;
+type AchData = { scan?: boolean; assign?: boolean; state: 'ok' | 'none' | 'needs_ra_key' | 'unavailable'; progress?: 'ok' | 'not_connected' | 'private' | 'failed'; message?: string; items: Achievement[] };
+const isMiss = (a: Achievement) => a.missable.official || a.missable.mine || a.missable.friends.length > 0 || !!a.missable.guide;
 function Achievements({ game, friends, onOwn }: { game: Game; friends: Person[]; onOwn: (p: { unlocked: number; total: number }, dlcs: string[]) => void }) {
   const [params, setParams] = useSearchParams();
   const friend = friends.find((f) => String(f.id) === params.get('von'));
@@ -233,11 +233,18 @@ function Achievements({ game, friends, onOwn }: { game: Game; friends: Person[];
     try { await api('PUT', `/games/${game.id}/sets`, { achievementIds: [...chosen!], dlc: target }); await reload(); setChosen(new Set()); lastPick.current = -1; say('Zuordnung gespeichert'); } catch (e) { say((e as Error).message); }
     setSaving(false);
   };
+  // Beim ersten Öffnen eines Steam-Spiels sucht die App in Guides nach verpassbaren Achievements.
+  const [scanning, setScanning] = useState(false); const due = !!fresh?.scan;
+  useEffect(() => {
+    if (!due) return; let gone = false; setScanning(true);
+    api<{ changed: boolean }>('POST', `/games/${game.id}/missable-scan`, {}).then(async ({ changed }) => { if (changed && !gone) { grab(); await reload(); } }, () => { /* beim nächsten Besuch */ }).finally(() => { if (!gone) setScanning(false); });
+    return () => { gone = true; };
+  }, [due, game.id]);
   const toggle = async (a: Achievement) => {
-    const on = !a.missable.mine;
-    const apply = (v: boolean) => setData((d) => ({ ...d, items: d.items.map((x) => (x.id === a.id ? { ...x, missable: { ...x.missable, mine: v } } : x)) }));
-    apply(on);
-    try { await api('PUT', `/games/${game.id}/missable`, { achievementId: a.id, on }); } catch (e) { apply(!on); say((e as Error).message); }
+    const on = !(a.missable.mine || a.missable.guide);
+    const apply = (missable: Partial<Achievement['missable']>) => setData((d) => ({ ...d, items: d.items.map((x) => (x.id === a.id ? { ...x, missable: { ...x.missable, ...missable } } : x)) }));
+    apply({ mine: on, guide: null });
+    try { await api('PUT', `/games/${game.id}/missable`, { achievementId: a.id, on }); } catch (e) { apply(a.missable); say((e as Error).message); }
   };
   const body = () => {
     if (!view) return error ? <ErrorNote text={error} retry={reload} /> : <Loading what="Achievements werden geladen" />;
@@ -264,7 +271,9 @@ function Achievements({ game, friends, onOwn }: { game: Game; friends: Person[];
           : data.progress === 'private' ? <>Steam zeigt für dieses Spiel keinen Fortschritt. Entweder ist es nicht in deiner Steam-Bibliothek, oder deine Spieldetails sind privat. Das änderst du in deinen <a href="https://steamcommunity.com/my/edit/settings" target="_blank" rel="noreferrer">Steam-Datenschutzeinstellungen</a>.</>
           : game.source === 'steam' ? <><Link to="/einstellungen">Verbinde dein Steam-Konto</Link>, um deinen Fortschritt zu sehen.</>
             : <>Trage deinen Nutzernamen im <Link to="/einstellungen">Konto</Link> ein, um deinen Fortschritt zu sehen.</>}</p>}
-      {game.source === 'steam' && miss.length === 0 && <p className="hint"><TriangleAlert size={16} />Steam verrät nicht, welche Achievements verpassbar sind. Markiere sie hier selbst, deine Freunde sehen die Markierung auch.</p>}
+      {scanning ? <p className="hint" role="status"><TriangleAlert size={16} />Guides werden nach verpassbaren Achievements durchsucht …</p>
+        : miss.some((a) => a.missable.guide) ? <p className="hint"><TriangleAlert size={16} />Die Angaben „Laut Guide verpassbar“ stammen aus den verlinkten Guides. Sie können unvollständig oder falsch sein, du kannst sie jederzeit ändern.</p>
+        : game.source === 'steam' && miss.length === 0 && <p className="hint"><TriangleAlert size={16} />In den Guides wurde nichts gefunden, und Steam verrät nicht, welche Achievements verpassbar sind. Markiere sie hier selbst, deine Freunde sehen die Markierung auch.</p>}
       <div className="tabs small"><button aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>Alle<span className="count">{data.items.length}</span></button>
         {data.progress === 'ok' && <button aria-pressed={filter === 'open'} onClick={() => setFilter('open')}>Offen<span className="count">{data.items.length - got}</span></button>}
         <button aria-pressed={filter === 'miss'} onClick={() => setFilter('miss')}>Verpassbar<span className="count">{miss.length}</span></button>
@@ -279,8 +288,8 @@ function Achievements({ game, friends, onOwn }: { game: Game; friends: Person[];
             {secret ? <button className="link" onClick={() => setReveal(new Set(reveal).add(a.id))}>Versteckt, Beschreibung anzeigen</button> : <span className="ach-desc">{a.desc || 'Steam gibt zu diesem versteckten Achievement keine Beschreibung heraus.'}</span>}
             <span className="muted ach-meta">{a.unlocked && <b>{a.unlockedAt ? `Freigeschaltet am ${day(a.unlockedAt)}` : 'Freigeschaltet'}</b>}{a.points != null && <span>{a.points} Punkte</span>}{a.percent != null && <span>{decimal(a.percent)} % der Spieler</span>}</span>
           </div>
-          <div className="ach-miss">{isMiss(a) && <span className="miss-label" title={m.official ? 'Laut RetroAchievements' : m.friends.length ? `Markiert von ${m.friends.join(', ')}` : 'Von dir markiert'}><TriangleAlert size={14} />Verpassbar</span>}
-            {!m.official && <button className="link" aria-pressed={m.mine} onClick={() => toggle(a)}>{m.mine ? 'Markierung aufheben' : m.friends.length ? 'Auch markieren' : 'Als verpassbar markieren'}</button>}</div>
+          <div className="ach-miss">{isMiss(a) && <span className="miss-label" title={m.official ? 'Laut RetroAchievements' : m.friends.length ? `Markiert von ${m.friends.join(', ')}` : 'Von dir markiert'}><TriangleAlert size={14} />{m.guide && !m.official && !m.mine && !m.friends.length ? <a href={m.guide.url} target="_blank" rel="noreferrer" title={m.guide.title}>Laut Guide verpassbar</a> : 'Verpassbar'}</span>}
+            {!m.official && <button className="link" aria-pressed={m.mine} onClick={() => toggle(a)}>{m.mine ? 'Markierung aufheben' : m.guide ? 'Stimmt nicht' : m.friends.length ? 'Auch markieren' : 'Als verpassbar markieren'}</button>}</div>
         </li></Fragment>;
       })}</ul>
       {picking && <div className="assign-bar"><strong>{picking.size} ausgewählt</strong><select aria-label="Zuordnen zu" value={target} onChange={(e) => setTarget(e.target.value)}><option value="">Hauptspiel</option>{dlcs?.items.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select><button className="primary" disabled={!picking.size || saving} onClick={assign}>Zuordnen</button><button onClick={() => setChosen(null)}>Fertig</button></div>}

@@ -5,7 +5,9 @@ import { createApp, youtubeId } from '../supabase/functions/api/app.js';
 import { openDb } from '../supabase/functions/api/db.js';
 import { makeSources } from '../supabase/functions/api/sources.js';
 import { startDatabase } from '../scripts/datenbank.js';
-import { calls, fakeFetch, state } from './fixtures.js';
+import { listedMissable } from '../supabase/functions/api/listed.js';
+import { readGuide } from '../supabase/functions/api/missable.js';
+import { calls, fakeFetch, guide, state } from './fixtures.js';
 
 let server; let base; let db; let pg;
 const listen = (config, igdb = { id: 'kennung', secret: 'geheim' }) => new Promise((r) => { const s = createApp({ db, sources: makeSources({ fetch: fakeFetch, igdb, ggdeals: 'schluessel' }), config: async () => config }).listen(0, '127.0.0.1', () => r(s)); });
@@ -94,10 +96,32 @@ test('Steam-Achievements: verpassbar markieren, Freunde sehen die Markierung', a
   assert.equal(first.items.length, 3); assert.equal(first.progress, 'not_connected');
   await a('PUT', `/games/${id}/missable`, { achievementId: 'ACH.PARTY', on: true });
   const seen = (await b('GET', `/games/${id}/achievements`)).body.items.find((x) => x.id === 'ACH.PARTY');
-  assert.deepEqual(seen.missable, { official: false, mine: false, friends: [a.username] });
+  assert.deepEqual(seen.missable, { official: false, mine: false, friends: [a.username], guide: null });
   await a('PATCH', '/me', { steamKey: 'KEY', steamId: 'https://steamcommunity.com/profiles/76561197960287930/' });
   const p = (await a('GET', `/games/${id}/achievements`)).body;
   assert.equal(p.progress, 'ok'); assert.equal(p.items[0].unlocked, true); assert.equal(p.items[1].unlocked, false);
+});
+
+test('Verpassbar laut Guide: nur klare Angaben, Widerspruch, Sperre durch Steam', async () => {
+  const names = new Map([['a', 'Weckruf'], ['b', 'Party für einen'], ['c', 'Mondschein']]);
+  assert.deepEqual(readGuide(guide, names).sort(), ['b', 'c']);
+  assert.deepEqual(readGuide(guide, new Map([...names].concat([...Array(20)].map((_, i) => [`x${i}`, `Anderes ${i}`])))), []);
+  await db.run('DELETE FROM app.attempts'); const [a, b] = [await user(), await user()];
+  const id = await add(a, { source: 'steam', extId: '367520', status: 'playing' }); const look = async (c) => (await c('GET', `/games/${id}/achievements`)).body;
+  const marked = async (c) => (await look(c)).items.filter((x) => x.missable.guide).map((x) => x.id);
+  assert.equal((await look(a)).scan, true);
+  state.limit = true; assert.equal((await a('POST', `/games/${id}/missable-scan`, {})).body.changed, false); state.limit = false; assert.equal((await look(a)).scan, false);
+  await db.run('UPDATE app.games SET hints_try = 0'); assert.equal((await a('POST', `/games/${id}/missable-scan`, {})).body.changed, true);
+  assert.deepEqual(await marked(a), ['ACH.PARTY', 'ACH.SECRET']); assert.equal((await look(a)).scan, false);
+  assert.match((await look(a)).items[1].missable.guide.url, /filedetails\/\?id=11$/);
+  await a('PUT', `/games/${id}/missable`, { achievementId: 'ACH.PARTY', on: false });
+  assert.deepEqual(await marked(a), ['ACH.SECRET']); assert.deepEqual(await marked(b), ['ACH.PARTY', 'ACH.SECRET']);
+  await a('PUT', `/games/${id}/missable`, { achievementId: 'ACH.PARTY', on: true }); assert.equal((await look(a)).items[1].missable.mine, true);
+});
+
+test('Verpassbar laut Liste: bekannte Spiele ohne Abfrage bei Steam', () => {
+  assert.equal(listedMissable('367520'), null);
+  const all = listedMissable('292030'); assert.ok(all[0].ids.includes('FULL_CREW')); assert.ok(all.every((g) => /^https:/.test(g.url) && new Set(g.ids).size === g.ids.length));
 });
 
 test('DLCs: Zuordnung von Steam, eigene Zuordnung, Besitz', async () => {
