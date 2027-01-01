@@ -4,7 +4,7 @@ import { Check, Heart, LayoutGrid, List, Menu, SlidersHorizontal } from 'lucide-
 import { api, perfect, STATUS, useLoad, useProgressSync, type Entry, type Item, type Status } from '../api';
 import { Feed, type FeedData } from './Feed';
 import { useApp } from '../main';
-import { Cover, Empty, ErrorNote, GameTile, Medal, Loading, Stars } from '../ui';
+import { Cover, Empty, ErrorNote, GameTile, Medal, Loading, Sparkles, Stars } from '../ui';
 
 const TABS: Status[] = ['backlog', 'playing', 'done', 'dropped'];
 const EMPTY: Record<string, string> = {
@@ -95,7 +95,7 @@ export function GameList({ items, tabs = TABS, base = true, from, onChange }: { 
     </div>
     {inTab.length > 0 && (active > 0 || q) && <p className="filter-sum" role="status">{shown.length} von {inTab.length} {inTab.length === 1 ? 'Spiel' : 'Spielen'} <button className="link" onClick={reset}>Filter zurücksetzen</button></p>}
     {shown.length ? view === 'liste' ? <ul className="rows games">{shown.map((item) => { const { game, entry } = item; return <li key={game.id} className={perfect(entry) ? 'perfect' : ''}>
-      <Link className="row-link" to={`/spiel/${game.id}${from ? `?von=${from}` : ''}`}><div className="mini"><Cover game={game} /></div>
+      <Link className="row-link" to={`/spiel/${game.id}${from ? `?von=${from}` : ''}`}><div className="mini"><Cover game={game} />{perfect(entry) && <Sparkles seed={game.id} small />}</div>
         <div className="grow"><strong>{game.title}</strong><span className="muted">{[game.platform, ...entry.tags.slice(0, 3)].filter(Boolean).join(', ')}</span>{entry.achievements && <span className="muted">{entry.achievements.unlocked} von {entry.achievements.total} Achievements</span>}</div></Link>
       {perfect(entry) && <Medal size={38} />}
       {entry.rating ? <Stars value={entry.rating} /> : null}{onChange ? picker(item) : entry.favorite && <HeartMark />}</li>; })}</ul>

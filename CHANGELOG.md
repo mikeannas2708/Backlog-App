@@ -2,6 +2,11 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.28.0 (2027-01-01)
+
+- Neu: Komplett gemeisterte Spiele funkeln auch in der Listenansicht.
+- Neu: Trailer auf der Spielseite starten von selbst und ohne Ton, sobald sie zu sehen sind.
+
 ## 1.27.0 (2027-01-01)
 
 - Neu: Spiele, bei denen du alle Achievements freigeschaltet hast, funkeln auf dem Cover.

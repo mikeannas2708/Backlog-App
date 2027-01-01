@@ -88,6 +88,19 @@ function Platforms({ game, close, moved }: { game: Game; close: () => void; move
     <ErrorNote text={problem} /></div></Dialog>;
 }
 
+/** Meldet, wann ein Element zu sehen ist. Wer im System Animationen abgeschaltet hat, startet Videos selbst. */
+function watchVisible(el: Element, change: (visible: boolean) => void) {
+  const o = new IntersectionObserver(([e]) => change(e.isIntersecting), { threshold: .4 }); o.observe(el); return () => o.disconnect();
+}
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** YouTube startet stumm, sobald der Trailer zu sehen ist. Ohne Ton erlauben Browser das. */
+function YouTube({ id, title }: { id: string; title: string }) {
+  const box = useRef<HTMLDivElement>(null); const [seen, setSeen] = useState(calm);
+  useEffect(() => (seen ? undefined : watchVisible(box.current!, (v) => { if (v) setSeen(true); })), [seen]);
+  return <div className="trailer" ref={box}>{seen && <iframe src={`https://www.youtube-nocookie.com/embed/${id}${calm() ? '' : '?autoplay=1&mute=1&playsinline=1'}`} title={title} allow="autoplay; fullscreen; encrypted-media; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen />}</div>;
+}
+
 function Trailer({ game, entry, edit }: { game: Game; entry: Entry | null; edit?: () => void }) {
   const video = useRef<HTMLVideoElement>(null); const [failed, setFailed] = useState(false);
   const own = entry?.trailerId ?? game.trailer?.youtube; const t = own ? null : game.trailer;
@@ -96,21 +109,29 @@ function Trailer({ game, entry, edit }: { game: Game; entry: Entry | null; edit?
   useEffect(() => {
     setFailed(false);
     const v = video.current; if (!v || !src) return;
-    if (!t?.hls) { v.src = src; return; }
+    // Stumm abspielen, solange der Trailer zu sehen ist. Wer selbst pausiert, behält die Pause.
+    let forget = () => { /* noch nichts beobachtet */ };
+    const auto = () => {
+      if (calm()) return;
+      let ours = false; let done = false; const paused = () => { if (!ours) done = true; ours = false; }; v.addEventListener('pause', paused);
+      const off = watchVisible(v, (on) => { if (on && !done) v.play().catch(() => { /* dann startet der Klick */ }); else if (!on && !v.paused) { ours = true; v.pause(); } });
+      forget = () => { off(); v.removeEventListener('pause', paused); };
+    };
+    if (!t?.hls) { v.src = src; auto(); return () => forget(); }
     let stop = false; let hls: { destroy(): void } | undefined;
     import('hls.js').then(({ default: Hls }) => {
       if (stop) return;
-      if (!Hls.isSupported()) { if (v.canPlayType('application/vnd.apple.mpegurl')) v.src = src; else setFailed(true); return; }
+      if (!Hls.isSupported()) { if (v.canPlayType('application/vnd.apple.mpegurl')) { v.src = src; auto(); } else setFailed(true); return; }
       // Erst beim Abspielen laden, damit die Seite schnell bleibt.
       const h = new Hls({ autoStartLoad: false, capLevelToPlayerSize: true }); hls = h;
       h.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) setFailed(true); });
       h.loadSource(src); h.attachMedia(v);
-      v.addEventListener('play', () => h.startLoad(), { once: true });
+      v.addEventListener('play', () => h.startLoad(), { once: true }); auto();
     }, () => setFailed(true));
-    return () => { stop = true; hls?.destroy(); };
+    return () => { stop = true; forget(); hls?.destroy(); };
   }, [src, t?.hls]);
-  if (own) return <iframe className="trailer" src={`https://www.youtube-nocookie.com/embed/${own}`} title={`Trailer zu ${game.title}`} allow="fullscreen; encrypted-media; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen loading="lazy" />;
-  if (src && !failed) return <video ref={video} className="trailer" controls preload="none" playsInline poster={t?.poster} onError={() => setFailed(true)} aria-label={`Trailer zu ${game.title}`} />;
+  if (own) return <YouTube key={own} id={own} title={`Trailer zu ${game.title}`} />;
+  if (src && !failed) return <video ref={video} className="trailer" controls muted preload="none" playsInline poster={t?.poster} onError={() => setFailed(true)} aria-label={`Trailer zu ${game.title}`} />;
   return <div className="trailer-none"><p>{failed ? 'Der Steam-Trailer lässt sich gerade nicht abspielen.' : 'Zu diesem Spiel ist noch kein Trailer hinterlegt.'}</p>
     <div className="actions"><a className="button" href={search} target="_blank" rel="noreferrer">Auf YouTube suchen <ExternalLink size={14} /></a>{edit && <button onClick={edit}>YouTube-Link einfügen</button>}</div></div>;
 }
