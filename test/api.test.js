@@ -118,6 +118,30 @@ test('Steam verbinden ohne Schlüssel: nur bestätigte Anmeldungen, privates Pro
   }
 });
 
+test('Passwort über Steam zurücksetzen: nur bestätigte Verbindung, Schein gilt einmal', async () => {
+  await db.run('DELETE FROM app.attempts');
+  const [c, x] = [await user(), await user()]; const steamid = '76561197960281111';
+  const params = (more) => ({ params: { 'openid.mode': 'id_res', 'openid.op_endpoint': 'https://steamcommunity.com/openid/login', 'openid.claimed_id': `https://steamcommunity.com/openid/id/${steamid}`,
+    'openid.return_to': 'https://mikeannas2708.github.io/Backlog-App/?steam=1&zweck=passwort', 'openid.signed': 'op_endpoint,claimed_id,return_to', 'openid.sig': 'echt', ...more } });
+  // Von Hand eingetragen zählt nicht, sonst käme der echte Besitzer der Steam-ID in ein fremdes Konto.
+  await x('PATCH', '/me', { steamId: steamid });
+  assert.equal((await client()('POST', '/reset/steam', params())).status, 404);
+  await c('POST', '/me/steam', params());
+  assert.equal((await client()('POST', '/reset/steam', params({ 'openid.sig': 'falsch' }))).status, 400);
+  const { accounts } = (await client()('POST', '/reset/steam', params())).body;
+  assert.deepEqual(accounts.map((a) => a.username), [c.username]);
+  const { ticket } = accounts[0]; const d = client();
+  assert.equal((await d('POST', '/reset/ticket', { ticket, newPassword: 'kurz' })).status, 400);
+  for (const bad of ['quatsch', '', ticket.slice(0, -6) + 'AAAA==']) assert.equal((await d('POST', '/reset/ticket', { ticket: bad, newPassword: 'neuesPasswort' })).status, 401);
+  const ok = await d('POST', '/reset/ticket', { ticket, newPassword: 'neuesPasswort' });
+  assert.equal(ok.status, 200); assert.equal(ok.body.recoveryCode, undefined);
+  assert.equal((await c('GET', '/me')).status, 401);
+  assert.equal((await d('GET', '/me')).body.username, c.username);
+  assert.equal((await client()('POST', '/reset/ticket', { ticket, newPassword: 'nochEinmal' })).status, 401);
+  await d('PATCH', '/me', { steamId: '' });
+  assert.equal((await client()('POST', '/reset/steam', params())).status, 404);
+});
+
 test('RetroAchievements: Schlüssel nötig, verpassbare offiziell markiert, Schlüssel bleibt geheim', async () => {
   const c = await user();
   assert.equal((await c('GET', '/search/ra/consoles')).status, 400);

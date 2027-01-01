@@ -165,6 +165,40 @@ export function createApp({ db, sources, config }) {
     res.json({ token: await sessions.start(user.id), recoveryCode });
   });
 
+  /** Prüft eine Steam-Anmeldung (OpenID) und liefert die bestätigte Steam-ID. */
+  const steamIdFrom = async (input) => {
+    const params = {};
+    for (const [k, v] of Object.entries(input ?? {})) if (/^openid\.[a-z_]+$/.test(k) && typeof v === 'string') params[k] = v.slice(0, 2000);
+    const signed = (params['openid.signed'] ?? '').split(',');
+    const id = params['openid.claimed_id']?.match(/^https:\/\/steamcommunity\.com\/openid\/id\/(7656\d{13})$/)?.[1];
+    const plausible = id && params['openid.mode'] === 'id_res' && params['openid.op_endpoint'] === 'https://steamcommunity.com/openid/login'
+      && ['claimed_id', 'return_to', 'op_endpoint'].every((k) => signed.includes(k)) && OWN_SITE.test(params['openid.return_to'] ?? '');
+    if (!plausible || !await sources.steamVerify(params)) fail(400, 'Steam hat die Anmeldung nicht bestätigt. Versuche es noch einmal.');
+    return id;
+  };
+
+  /**
+   * Passwort vergessen ohne Notfallcode: Wer sich bei Steam ausweist, bekommt für jedes damit verbundene Konto einen Schein.
+   * Er gilt 15 Minuten und nur, solange das alte Passwort noch besteht, also genau einmal.
+   */
+  const pwMark = (u) => digest(u.pw_hash).toString('hex').slice(0, 32);
+  api.post('/reset/steam', async (req, res) => {
+    const id = await steamIdFrom(req.body?.params);
+    const users = await db.all('SELECT * FROM app.users WHERE steam_id = ? AND steam_verified ORDER BY id', id);
+    if (!users.length) fail(404, 'Mit diesem Steam-Konto ist hier kein Konto verbunden.');
+    res.json({ accounts: users.map((u) => ({ username: u.username, ticket: vault.seal(JSON.stringify({ for: 'reset', id: u.id, mark: pwMark(u), until: Date.now() + 15 * 60e3 })) })) });
+  });
+  api.post('/reset/ticket', async (req, res) => {
+    let t; try { t = JSON.parse(vault.open(str(req.body?.ticket, 1000, 'Die Steam-Bestätigung'))); } catch { /* unten */ }
+    const user = t?.for === 'reset' && t.until > Date.now() ? await db.get('SELECT * FROM app.users WHERE id = ?', t.id) : null;
+    if (!user || pwMark(user) !== t.mark) fail(401, 'Die Steam-Bestätigung ist abgelaufen. Melde dich noch einmal bei Steam an.');
+    const hash = await hashPassword(newPassword(req.body?.newPassword));
+    if (!await db.run('UPDATE app.users SET pw_hash = ? WHERE id = ? AND pw_hash = ?', hash, user.id, user.pw_hash)) fail(401, 'Die Steam-Bestätigung ist abgelaufen. Melde dich noch einmal bei Steam an.');
+    await db.run('DELETE FROM app.sessions WHERE user_id = ?', user.id);
+    // Ein vorhandener Notfallcode bleibt gültig, sonst gibt es jetzt den ersten.
+    res.json({ token: await sessions.start(user.id), ...(!user.recovery_hash && { recoveryCode: await renewRecovery(user.id) }) });
+  });
+
   api.post('/logout', async (req, res) => { await sessions.end(req); res.json({ ok: true }); });
 
   api.use(async (req, res, next) => { req.user = await sessions.user(req); if (!req.user) fail(401, 'Bitte melde dich an.'); next(); });
@@ -205,20 +239,15 @@ export function createApp({ db, sources, config }) {
       const key = vault.open(set.ra_key ?? u.ra_key);
       if (key) await sources.raCheck(key, 'ra_user' in set ? set.ra_user : u.ra_user);
     }
+    if ('steam_id' in set && set.steam_id !== u.steam_id) set.steam_verified = false;
     for (const [col, v] of Object.entries(set)) await db.run(`UPDATE app.users SET ${col} = ? WHERE id = ?`, v, u.id);
     res.json(publicUser(await db.get('SELECT * FROM app.users WHERE id = ?', u.id)));
   });
 
   /** Rückkehr von der Steam-Anmeldung (OpenID). Steam bestätigt damit nur die Steam-ID, ein Passwort sieht die App nie. */
   api.post('/me/steam', async (req, res) => {
-    const params = {};
-    for (const [k, v] of Object.entries(req.body?.params ?? {})) if (/^openid\.[a-z_]+$/.test(k) && typeof v === 'string') params[k] = v.slice(0, 2000);
-    const signed = (params['openid.signed'] ?? '').split(',');
-    const id = params['openid.claimed_id']?.match(/^https:\/\/steamcommunity\.com\/openid\/id\/(7656\d{13})$/)?.[1];
-    const plausible = id && params['openid.mode'] === 'id_res' && params['openid.op_endpoint'] === 'https://steamcommunity.com/openid/login'
-      && ['claimed_id', 'return_to', 'op_endpoint'].every((k) => signed.includes(k)) && OWN_SITE.test(params['openid.return_to'] ?? '');
-    if (!plausible || !await sources.steamVerify(params)) fail(400, 'Steam hat die Anmeldung nicht bestätigt. Versuche es noch einmal.');
-    await db.run('UPDATE app.users SET steam_id = ? WHERE id = ?', id, req.user.id);
+    const id = await steamIdFrom(req.body?.params);
+    await db.run('UPDATE app.users SET steam_id = ?, steam_verified = true WHERE id = ?', id, req.user.id);
     res.json({ ok: true });
   });
 

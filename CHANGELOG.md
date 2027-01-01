@@ -2,6 +2,10 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.11.0 (2027-01-01)
+
+- Neu: Passwort vergessen? Ist dein Konto mit Steam verbunden, kannst du es jetzt über die Steam-Anmeldung zurücksetzen, ganz ohne Notfallcode.
+
 ## 1.10.2 (2027-01-01)
 
 - Besser: Der Hinweis auf den fehlenden Notfallcode lässt sich schließen.
