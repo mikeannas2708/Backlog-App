@@ -46,7 +46,7 @@ const igdbImage = (x, size) => (/^\w+$/.test(x?.image_id ?? '') ? `https://image
 
 export const platformList = (ids) => [...PLATFORMS].filter(([id]) => ids.includes(id)).map(([id, name]) => ({ id, name }));
 
-export function makeSources({ igdb, fetch = globalThis.fetch, cc = 'de', lang = 'german' } = {}) {
+export function makeSources({ igdb, itad, fetch = globalThis.fetch, cc = 'de', lang = 'german' } = {}) {
   async function getJson(url, label) {
     let res;
     try { res = await fetch(url, { signal: AbortSignal.timeout(12000), headers: { 'User-Agent': 'Speicherstand/1.0' } }); }
@@ -87,8 +87,44 @@ export function makeSources({ igdb, fetch = globalThis.fetch, cc = 'de', lang = 
     return res.json();
   }
 
+  /** IsThereAnyDeal sammelt die Preise autorisierter PC-Shops. Keyshops sind nicht dabei. */
+  async function askItad(path, body) {
+    let res;
+    try { res = await fetch(`https://api.isthereanydeal.com/${path}`, { method: 'POST', signal: AbortSignal.timeout(12000), headers: { 'ITAD-API-Key': itad, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
+    catch { throw new SourceError('Der Preisvergleich ist gerade nicht erreichbar.'); }
+    if (!res.ok) { console.error('IsThereAnyDeal:', path, res.status, (await res.text()).slice(0, 200)); throw new SourceError(`Der Preisvergleich hat mit Fehler ${res.status} geantwortet.`); }
+    return res.json();
+  }
+
   return {
-    hasIgdb: !!igdb,
+    hasIgdb: !!igdb, hasItad: !!itad,
+
+    /** Preise aller PC-Shops außer Steam, das die App selbst fragt. games: { key, appid } oder { key, title }. Liefert key auf Angebote. */
+    async pcOffers(games) {
+      const out = new Map(games.map((g) => [g.key, []])); const byId = new Map();
+      const link = (ids, pick) => { for (const g of games) { const id = ids[pick(g)]; if (id) byId.set(id, [...(byId.get(id) ?? []), g.key]); } };
+      const apps = games.filter((g) => g.appid); const titles = games.filter((g) => !g.appid);
+      if (apps.length) link(await askItad('lookup/id/shop/61/v1', apps.map((g) => `app/${g.appid}`)), (g) => g.appid && `app/${g.appid}`);
+      if (titles.length) link(await askItad('lookup/id/title/v1', titles.map((g) => g.title)), (g) => !g.appid && g.title);
+      const ids = [...byId.keys()];
+      for (let i = 0; i < ids.length; i += 100) {
+        for (const g of await askItad(`games/prices/v3?country=${cc.toUpperCase()}&vouchers=false`, ids.slice(i, i + 100))) {
+          const offers = (g.deals ?? []).filter((d) => d.shop?.id !== 61 && /^https:/.test(d.url ?? '')).map((d) => ({ shop: d.shop.name, url: d.url, currency: d.price.currency, initial: d.regular.amountInt, final: d.price.amountInt, discount: d.cut ?? 0 }));
+          for (const key of byId.get(g.id) ?? []) out.set(key, offers);
+        }
+      }
+      return out;
+    },
+
+    /** Der Preis im deutschen Nintendo eShop, aus der Suche der Nintendo-Seite. Nur bei gleichem Titel. */
+    async nintendoOffers(title, platform) {
+      const plain = (s) => norm(s).replace(/ nintendo switch 2 edition$/, ''); const want = plain(title);
+      const d = await getJson(`https://searching.nintendo-europe.com/de/select?${new URLSearchParams({ q: title.replace(/[^\p{L}\p{N} ]/gu, ' '), fq: 'type:GAME AND system_type:nintendoswitch*', rows: '24', wt: 'json', fl: 'title,url,system_names_txt,price_regular_f,price_discounted_f,price_sorting_f' })}`, 'Nintendo');
+      const same = (d.response?.docs ?? []).filter((x) => plain(x.title ?? '') === want && (x.price_regular_f ?? x.price_sorting_f) > 0);
+      const hit = same.find((x) => x.system_names_txt?.includes(platform)); if (!hit) return [];
+      const initial = Math.round((hit.price_regular_f ?? hit.price_sorting_f) * 100); const final = hit.price_discounted_f ? Math.round(hit.price_discounted_f * 100) : initial;
+      return [{ shop: 'Nintendo eShop', url: new URL(hit.url, 'https://www.nintendo.com').href, currency: 'EUR', initial, final, discount: final < initial ? Math.round((1 - final / initial) * 100) : 0 }];
+    },
 
     /** Bekannte Spiele, deren Name den Suchbegriff enthält, und dazu die Treffer der unscharfen Suche. */
     async igdbSearch(term) {

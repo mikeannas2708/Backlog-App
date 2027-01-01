@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ExternalLink, Heart, Send, TriangleAlert, X } from 'lucide-react';
 import { api, day, decimal, perfect, STATUS, useLoad, type Achievement, type Entry, type Game, type Guide, type Person, type Status } from '../api';
 import { useApp } from '../main';
-import { Cover, Dialog, ErrorNote, Loading, Medal, PriceTag, StarInput, Stars, Tags } from '../ui';
+import { Cover, Dialog, ErrorNote, Loading, Medal, OfferList, StarInput, Stars, Tags } from '../ui';
 
 type Detail = { game: Game; entry: Entry | null; guides: Guide[]; friends: (Person & { status: Status; rating: number | null })[] };
 
@@ -32,7 +32,7 @@ export function GamePage() {
 
   return <article className="game">
     <div className="game-side"><div className={`tile-cover ${perfect(entry) ? 'perfect' : ''}`}><Cover game={game} eager />{perfect(entry) && <Medal size={64} />}</div>
-      {game.source === 'steam' && <div className="store"><PriceTag price={game.price} /><a href={game.storeUrl!} target="_blank" rel="noreferrer">Im Steam-Shop ansehen <ExternalLink size={14} /></a></div>}
+      {(game.source === 'steam' || game.offers.length > 0) && <div className="store"><h2>Preise</h2><OfferList game={game} />{!game.price && game.storeUrl && <a href={game.storeUrl} target="_blank" rel="noreferrer">Im Steam-Shop ansehen <ExternalLink size={14} /></a>}</div>}
     </div>
     <div className="game-main">
       <h1>{game.title}</h1>

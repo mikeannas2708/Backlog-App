@@ -39,6 +39,16 @@ export async function fakeFetch(url, init) {
   if (u.pathname.includes('ICommunityService/GetApps')) {
     return json({ response: { apps: [...q].filter(([k]) => k.startsWith('appids')).map(([, id]) => ({ 224060: { appid: 224060, name: 'Deadpool', app_type: 1 }, 228980: { appid: 228980, name: 'Redistributables', app_type: 4 } })[id] ?? { appid: Number(id) }) } });
   }
+  if (u.hostname === 'api.isthereanydeal.com') {
+    const ids = JSON.parse(init.body);
+    if (u.pathname.startsWith('/lookup/')) return json(Object.fromEntries(ids.map((x) => [x, { 'app/1145360': 'uuid-hades', 'app/620': 'uuid-portal' }[x] ?? null])));
+    const deal = (id, name, now, before) => ({ shop: { id, name }, price: { amount: now / 100, amountInt: now, currency: 'EUR' }, regular: { amount: before / 100, amountInt: before, currency: 'EUR' }, cut: Math.round((1 - now / before) * 100), url: `https://itad.link/${id}/` });
+    return json(ids.map((id) => ({ id, deals: [deal(61, 'Steam', 1, 2), deal(35, 'GOG', 500, 2450), deal(16, 'Epic Game Store', 2450, 2450)] })));
+  }
+  if (u.hostname === 'searching.nintendo-europe.com') return json({ response: { docs: [
+    { title: 'Zelda DLC-Paket', url: '/de-de/x.html', system_names_txt: ['Nintendo Switch'], price_regular_f: 20 },
+    { title: 'Zelda™ – Nintendo Switch 2 Edition', url: '/de-de/z2.html', system_names_txt: ['Nintendo Switch 2'], price_regular_f: 79.99 },
+    { title: 'Zelda™', url: '/de-de/z.html', system_names_txt: ['Nintendo Switch'], price_regular_f: 69.99, price_discounted_f: 46.89 }] } });
   if (init?.method === 'HEAD') return new Response(null, { status: u.pathname.includes('/367520/') ? 404 : 200 });
   if (u.hostname === 'id.twitch.tv') return init.body.get('client_secret') === 'geheim' ? json({ access_token: `t${++state.passes}`, expires_in: 5000000 }) : json({ message: 'invalid client secret' }, 403);
   if (u.hostname === 'api.igdb.com') {

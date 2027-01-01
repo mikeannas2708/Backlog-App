@@ -2,6 +2,11 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.22.0 (2027-01-01)
+
+- Neu: Die Wishlist vergleicht Preise über mehrere Shops. Für PC-Spiele kommen GOG, Epic Games, Humble, Fanatical und weitere dazu, für Switch-Spiele der Nintendo eShop. Oben steht immer der günstigste Preis.
+- Neu: Auch die Spielseite zeigt die Preise aller Shops.
+
 ## 1.21.0 (2027-01-01)
 
 - Neu: Auf der Wishlist gibt es oben einen Button, mit dem du direkt ein Spiel hinzufügst. Außerdem steht dort, wie viele Spiele du dir wünschst.

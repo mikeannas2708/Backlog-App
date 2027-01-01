@@ -7,7 +7,7 @@ import { startDatabase } from '../scripts/datenbank.js';
 import { calls, fakeFetch, state } from './fixtures.js';
 
 let server; let base; let db; let pg;
-const listen = (config, igdb = { id: 'kennung', secret: 'geheim' }) => new Promise((r) => { const s = createApp({ db, sources: makeSources({ fetch: fakeFetch, igdb }), config: async () => config }).listen(0, '127.0.0.1', () => r(s)); });
+const listen = (config, igdb = { id: 'kennung', secret: 'geheim' }) => new Promise((r) => { const s = createApp({ db, sources: makeSources({ fetch: fakeFetch, igdb, itad: 'schluessel' }), config: async () => config }).listen(0, '127.0.0.1', () => r(s)); });
 before(async () => {
   pg = await startDatabase({ port: 54330 });
   db = openDb(pg.url);
@@ -170,14 +170,15 @@ test('Wishlist: Angebote, gebündelte Preisabfrage, Ausfall von Steam', async ()
   const c = await user();
   const id = await add(c, { source: 'steam', extId: '1145360', status: 'wishlist' });
   await add(c, { source: 'steam', extId: '367520', status: 'wishlist' });
-  await db.run('UPDATE app.games SET price = NULL, price_at = 0');
+  await db.run('UPDATE app.games SET price = NULL, price_at = 0, offers = NULL, offers_at = 0');
   calls.length = 0;
   const w = (await c('GET', '/wishlist')).body;
-  assert.equal(calls.length, 1); assert.equal(w.fresh, true);
+  assert.equal(calls.filter((x) => x.includes('store.steampowered')).length, 1); assert.equal(calls.length, 1 + 2); assert.deepEqual(w.missing, []);
+  assert.deepEqual(w.items.find((x) => x.game.id === id).game.offers.map((o) => [o.shop, o.final, o.initial, o.discount]), [['GOG', 500, 2450, 80], ['Epic Game Store', 2450, 2450, 0]]);
   assert.equal(w.items.find((x) => x.game.id === id).game.price.final, 612);
-  await db.run('UPDATE app.games SET price_at = 1'); state.down = true;
+  await db.run('UPDATE app.games SET price_at = 1, offers_at = 1'); state.down = true;
   const off = (await c('GET', '/wishlist')).body; state.down = false;
-  assert.equal(off.fresh, false); assert.equal(off.items.length, 2); assert.equal(off.items.find((x) => x.game.id === id).game.price.final, 612);
+  assert.deepEqual(off.missing, ['Steam', 'Der Vergleich der PC-Shops']); assert.equal(off.items.find((x) => x.game.id === id).game.offers.length, 2); assert.equal(off.items.length, 2); assert.equal(off.items.find((x) => x.game.id === id).game.price.final, 612);
 });
 
 test('Steam-Bibliothek importieren: nur Spiele, nichts doppelt, Details beim Öffnen', async () => {
@@ -348,6 +349,8 @@ test('PlayStation und Switch: Suche je Konsole, Zugang erneuern, Spieldaten', as
   const { game, entry } = (await c('GET', `/games/${one}`)).body;
   assert.deepEqual([game.title, game.platform, game.released, game.developer, game.trailer.youtube, game.description, game.descriptionSource], ['Zelda', 'Nintendo Switch 2', '05.06.2025', 'Nintendo EPD', 'bbbbbbbbbbb', 'An open-air adventure.', 'IGDB']);
   assert.deepEqual(entry.tags, ['Abenteuer', 'Rollenspiel']);
+  assert.deepEqual(game.offers.map((o) => [o.shop, o.final, o.url]), [['Nintendo eShop', 7999, 'https://www.nintendo.com/de-de/z2.html']]);
+  assert.deepEqual((await c('GET', `/games/${two}`)).body.game.offers.map((o) => [o.final, o.discount]), [[4689, 33]]);
   assert.equal((await c('GET', `/games/${one}/achievements`)).body.state, 'none');
   const ps = await add(c, { source: 'igdb', extId: '10-48', status: 'backlog' }); assert.equal((await c('GET', `/games/${ps}`)).body.game.descriptionSource, 'Wikipedia');
   assert.equal((await c('PUT', `/entries/${one}/platform`, { platform: 130 })).status, 409);

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { X } from 'lucide-react';
-import { decimal, euro, type Game, type Price } from './api';
+import { ExternalLink, X } from 'lucide-react';
+import { decimal, euro, offersOf, type Game, type Price } from './api';
 
 /** Immer hochkant und randlos. Von breiten Bildern ist die Mitte zu sehen. */
 export function Cover({ game, eager }: { game: Pick<Game, 'title' | 'cover' | 'header'>; eager?: boolean }) {
@@ -50,11 +50,16 @@ export function StarInput({ value, onChange }: { value: number | null; onChange:
 
 export function PriceTag({ price }: { price: Price | null }) {
   if (!price) return <span className="price muted">Kein Preis bekannt</span>;
-  if (price.free) return <span className="price">Kostenlos</span>;
+  if (price.free || price.final === 0) return <span className="price">Kostenlos</span>;
   return <span className="price">
     {price.discount > 0 && <><b className="off">-{price.discount} %</b><s aria-label={`statt ${euro(price.initial, price.currency)}`}>{euro(price.initial, price.currency)}</s></>}
     <strong>{euro(price.final, price.currency)}</strong>
   </span>;
+}
+
+/** Alle Shops mit Preis, der günstigste zuerst. */
+export function OfferList({ game }: { game: Game }) {
+  return <ul className="offers">{offersOf(game).map((o) => <li key={o.shop}><a href={o.url} target="_blank" rel="noreferrer">{o.shop} <ExternalLink size={14} /></a><PriceTag price={o} /></li>)}</ul>;
 }
 
 export function Tags({ tags, onChange }: { tags: string[]; onChange?: (t: string[]) => void }) {

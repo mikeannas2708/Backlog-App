@@ -102,9 +102,9 @@ export function createApp({ db, sources, config }) {
   api.get('/config', (req, res) => res.json({ needsInvite: !!inviteCode }));
   /** Ein täglicher Aufruf hält Preise aktuell und das Supabase-Projekt wach. Mehr als eine Abfrage pro sechs Stunden löst er nicht aus. */
   api.get('/wecken', async (req, res) => {
-    const games = await db.all("SELECT DISTINCT g.* FROM app.entries e JOIN app.games g ON g.id = e.game_id WHERE e.status = 'wishlist' AND g.source = 'steam'");
+    const games = await db.all("SELECT DISTINCT g.* FROM app.entries e JOIN app.games g ON g.id = e.game_id WHERE e.status = 'wishlist'");
     await db.run('DELETE FROM app.activity WHERE created_at < ?', Date.now() - 180 * 24 * HOUR);
-    res.json({ ok: await refreshPrices(games) });
+    res.json({ ok: !(await refreshPrices(games)).length });
   });
   const digest = (s) => crypto.createHash('sha256').update(s).digest();
   api.post('/register', async (req, res) => {
@@ -293,7 +293,7 @@ export function createApp({ db, sources, config }) {
     id: g.id, source: g.source, extId: g.ext_id, title: g.title, cover: g.cover, header: g.header,
     description: g.description, descriptionSource: g.description_source, genres: JSON.parse(g.genres),
     trailer: g.trailer ? JSON.parse(g.trailer) : null, platform: g.platform, platforms: g.platforms ? platformList(JSON.parse(g.platforms)) : [], developer: g.developer, released: g.released,
-    price: g.price ? JSON.parse(g.price) : null,
+    price: g.price ? JSON.parse(g.price) : null, offers: g.offers ? JSON.parse(g.offers) : [],
     storeUrl: g.source === 'steam' ? `https://store.steampowered.com/app/${g.ext_id}/` : null,
   });
   const entryJson = (e, own = true) => e && ({
@@ -365,19 +365,33 @@ export function createApp({ db, sources, config }) {
     return withPortrait(g);
   };
 
-  async function refreshPrices(games, maxAge = 6 * HOUR) {
+  async function refreshSteam(games, maxAge) {
     const stale = games.filter((g) => g.source === 'steam' && g.price_at < Date.now() - maxAge);
-    if (!stale.length) return true;
-    try {
-      const prices = await sources.steamPrices(stale.map((g) => g.ext_id));
-      for (const g of stale) {
-        if (!prices.has(g.ext_id)) continue;
-        const wasFree = g.price && JSON.parse(g.price).free;
-        const p = prices.get(g.ext_id) ?? (wasFree ? { free: true } : null);
-        await db.run('UPDATE app.games SET price = ?, price_at = ? WHERE id = ?', p && JSON.stringify(p), Date.now(), g.id);
-      }
-      return true;
-    } catch { return false; }
+    if (!stale.length) return;
+    const prices = await sources.steamPrices(stale.map((g) => g.ext_id));
+    for (const g of stale) {
+      if (!prices.has(g.ext_id)) continue;
+      const wasFree = g.price && JSON.parse(g.price).free;
+      const p = prices.get(g.ext_id) ?? (wasFree ? { free: true } : null);
+      await db.run('UPDATE app.games SET price = ?, price_at = ? WHERE id = ?', p && JSON.stringify(p), Date.now(), g.id);
+    }
+  }
+  const saveOffers = (id, offers) => db.run('UPDATE app.games SET offers = ?, offers_at = ? WHERE id = ?', JSON.stringify(offers), Date.now(), id);
+  async function refreshPcShops(games, maxAge) {
+    const stale = sources.hasItad ? games.filter((g) => (g.source === 'steam' || (g.source === 'igdb' && g.platform === 'PC')) && g.offers_at < Date.now() - maxAge) : [];
+    if (stale.length) for (const [id, offers] of await sources.pcOffers(stale.map((g) => ({ key: g.id, ...(g.source === 'steam' ? { appid: g.ext_id } : { title: g.title }) })))) await saveOffers(id, offers);
+  }
+  async function refreshNintendo(games, maxAge) {
+    const stale = games.filter((g) => g.source === 'igdb' && g.platform?.startsWith('Nintendo Switch') && g.offers_at < Date.now() - maxAge).slice(0, 20);
+    for (let i = 0; i < stale.length; i += 5) await Promise.all(stale.slice(i, i + 5).map(async (g) => saveOffers(g.id, await sources.nintendoOffers(g.title, g.platform))));
+  }
+  /** Fällt ein Shop aus, bleiben seine letzten Preise stehen. Liefert die Namen der Ausfälle. */
+  async function refreshPrices(games, maxAge = 6 * HOUR) {
+    const jobs = { Steam: refreshSteam, 'Der Vergleich der PC-Shops': refreshPcShops, 'Nintendo eShop': refreshNintendo };
+    const failed = await Promise.all(Object.entries(jobs).map(async ([name, job]) => {
+      try { await job(games, maxAge); return null; } catch (e) { console.error('Preise:', name, e.message); return name; }
+    }));
+    return failed.filter(Boolean);
   }
 
   const searchSteam = (term) => cached(`s:${term.toLowerCase()}`, HOUR, () => sources.steamSearch(term));
@@ -503,9 +517,9 @@ export function createApp({ db, sources, config }) {
 
   api.get('/entries', async (req, res) => res.json(await listEntries(req.user.id, true)));
   api.get('/wishlist', async (req, res) => {
-    const fresh = await refreshPrices(await wishlistGames(req.user.id), req.query.neu ? 5 * 60e3 : undefined);
-    const times = (await wishlistGames(req.user.id)).filter((g) => g.source === 'steam').map((g) => g.price_at);
-    res.json({ fresh, checkedAt: times.length ? Math.min(...times) : null, items: (await listEntries(req.user.id, true)).filter((x) => x.entry.status === 'wishlist') });
+    const missing = await refreshPrices(await wishlistGames(req.user.id), req.query.neu ? 5 * 60e3 : undefined);
+    const times = (await wishlistGames(req.user.id)).map((g) => Math.max(g.source === 'steam' ? g.price_at : 0, g.offers_at)).filter(Boolean);
+    res.json({ missing, checkedAt: times.length ? Math.min(...times) : null, items: (await listEntries(req.user.id, true)).filter((x) => x.entry.status === 'wishlist') });
   });
 
   api.get('/games/:id', async (req, res) => {
@@ -518,7 +532,8 @@ export function createApp({ db, sources, config }) {
       } catch { /* die gespeicherten Daten reichen */ }
     } else if (g.source === 'igdb' && !g.platforms) {
       try { await db.run('UPDATE app.games SET platforms = ? WHERE id = ?', JSON.stringify((await sources.igdbGame(g.ext_id)).platforms), g.id); } catch { /* dann ohne Auswahl */ }
-    } else await refreshPrices([g]);
+    }
+    await refreshPrices([await db.get('SELECT * FROM app.games WHERE id = ?', g.id)]);
     g = await db.get('SELECT * FROM app.games WHERE id = ?', g.id);
     const friends = await friendsWith(req.user.id, g.id);
     res.json({ game: { ...gameJson(g), editable: g.source === 'manual' && g.owner_id === req.user.id }, entry: entryJson(await entryOf(req.user.id, g.id)) ?? null, guides: guideLinks(g), friends });
