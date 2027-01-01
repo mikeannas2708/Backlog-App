@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { api, useLoad, type Game, type Me, type Person } from '../api';
+import { api, useLoad, useProgressSync, type Game, type Me, type Person } from '../api';
 import { useApp } from '../main';
 import { Avatar, Cover, Dialog, ErrorNote, Loading } from '../ui';
 import { Profile, type ProfileData } from './Profile';
@@ -40,7 +40,8 @@ export function FriendsPage() {
 
 export function FriendPage() {
   const { id } = useParams(); const go = useNavigate(); const { refresh, say } = useApp(); const [ask, setAsk] = useState(false);
-  const { data, error, reload } = useLoad<ProfileData>(`/friends/${id}/entries`);
+  const { data, error, reload, setData } = useLoad<ProfileData>(`/friends/${id}/entries`);
+  useProgressSync(!!data, (renew) => setData((d) => ({ ...d, items: d.items.map(renew) })), id);
   if (!data) return error ? <ErrorNote text={error} retry={reload} /> : <Loading />;
   const end = async () => { try { await api('DELETE', `/friends/${id}`); refresh(); go('/freunde'); } catch (e) { setAsk(false); say((e as Error).message); } };
   return <><Profile data={data} from={id} actions={<button className="danger" onClick={() => setAsk(true)}>Freundschaft beenden</button>} />

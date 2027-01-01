@@ -597,12 +597,14 @@ export function createApp({ db, sources, config }) {
   /**
    * Holt den Fortschritt für ein paar Spiele nach, die lange nicht geprüft wurden. Die App ruft das wiederholt auf, solange more gesetzt ist.
    * RetroAchievements liefert alles auf einmal, Steam nur Spiel für Spiel.
+   * Mit ?von=ID geht es um einen Freund, der seine App vielleicht länger nicht geöffnet hat, und nur um Listen, die er teilt.
    */
   api.post('/achievements/sync', async (req, res) => {
-    const u = req.user; const now = Date.now(); const done = [];
+    const u = req.query.von ? await friendOr404(req.user, req.query.von) : req.user; const now = Date.now(); const done = [];
+    const open = STATUSES.filter((s) => s !== 'wishlist' && (u.id === req.user.id || shares(u, s)));
     const due = (source, wait) => db.all(`SELECT e.game_id, g.ext_id, c.items FROM app.entries e JOIN app.games g ON g.id = e.game_id LEFT JOIN app.achievement_cache c ON c.game_id = g.id AND g.source = 'ra'
-      WHERE e.user_id = ? AND g.source = ? AND e.status <> 'wishlist' AND e.ach_at < (CASE WHEN e.ach_total > 0 AND e.ach_unlocked >= e.ach_total THEN ? ELSE ? END)::float8
-      ORDER BY e.ach_at, array_position(ARRAY['done','playing','dropped','backlog'], e.status), e.id DESC`, u.id, source, now - 30 * 24 * HOUR, now - wait);
+      WHERE e.user_id = ? AND g.source = ? AND e.status = ANY(string_to_array(?, ',')) AND e.ach_at < (CASE WHEN e.ach_total > 0 AND e.ach_unlocked >= e.ach_total THEN ? ELSE ? END)::float8
+      ORDER BY e.ach_at, array_position(ARRAY['done','playing','dropped','backlog'], e.status), e.id DESC`, u.id, source, open.join(','), now - 30 * 24 * HOUR, now - wait);
     const save = async (gameId, p) => { await saveProgress(u.id, gameId, p.unlocked, p.total); done.push({ gameId, achievements: p.total ? p : null }); };
     const key = raKey(u);
     const retro = key && u.ra_user ? await due('ra', 6 * HOUR) : [];
@@ -622,18 +624,18 @@ export function createApp({ db, sources, config }) {
       } catch (e) { broken = true; console.error('Steam, Übersicht:', e.message); }
     }));
     // Fehlende Hochkant-Cover: Steam zu fragen geht schnell, die Spieledatenbank erlaubt nur wenige Anfragen pro Sekunde.
-    const covers = []; let open = false;
-    if (sources.hasIgdb) {
+    const covers = []; let bareLeft = false;
+    if (sources.hasIgdb && u.id === req.user.id) {
       const bare = await db.all("SELECT g.* FROM app.entries e JOIN app.games g ON g.id = e.game_id WHERE e.user_id = ? AND g.source IN ('steam', 'ra') AND g.cover_at = 0 ORDER BY g.source, e.id DESC LIMIT 41", u.id);
       try {
         const known = bare.slice(0, 40); const good = await Promise.all(known.map((g) => g.source === 'steam' && sources.imageExists(g.cover)));
         const fine = known.filter((_, i) => good[i]).map((g) => g.id); const search = known.filter((_, i) => !good[i]);
         if (fine.length) await db.run('UPDATE app.games SET cover_at = ? WHERE id IN (SELECT jsonb_array_elements_text(?::text::jsonb)::int)', now, JSON.stringify(fine));
         for (const g of search.slice(0, 5)) { const { cover } = await findPortrait(g); if (cover !== g.cover) covers.push({ gameId: g.id, cover }); }
-        open = bare.length > 40 || search.length > 5;
+        bareLeft = bare.length > 40 || search.length > 5;
       } catch (e) { console.error('Cover:', e.message); }
     }
-    res.json({ updated: done, covers, more: (!broken && steam.length > batch.length) || open });
+    res.json({ updated: done, covers, more: (!broken && steam.length > batch.length) || bareLeft });
   });
   /** Mit ?von=ID kommt der Fortschritt eines Freundes, sofern er das Spiel in einer geteilten Liste führt. */
   api.get('/games/:id/achievements', async (req, res) => {

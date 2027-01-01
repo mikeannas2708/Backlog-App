@@ -2,6 +2,11 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.20.1 (2027-01-01)
+
+- Behoben: Die Achievements von Freunden fehlten auf ihrem Profil, wenn sie die App länger nicht geöffnet hatten. Jetzt lädt dein Besuch sie nach.
+- Besser: Bei großen Bibliotheken wird der Achievement-Stand in einem Durchgang vollständig geladen.
+
 ## 1.20.0 (2027-01-01)
 
 - Neu: Die App heißt jetzt „Backlog/Spielesammlung“ und hat ein Videothekenregal als Logo.

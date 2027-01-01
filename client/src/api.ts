@@ -74,15 +74,15 @@ export function useLoad<T>(path: string | null) {
 export const perfect = (e: Pick<Entry, 'achievements'> | null) => !!e?.achievements && e.achievements.unlocked >= e.achievements.total;
 
 let synced = '';
-/** Holt einmal pro Besuch den Achievement-Fortschritt nach, in kleinen Schritten, damit Steam nicht bremst. */
-export function useProgressSync(ready: boolean, apply: (renew: (item: Item) => Item) => void) {
+/** Holt einmal pro Besuch den Achievement-Fortschritt nach, den eigenen oder den eines Freundes, in kleinen Schritten, damit Steam nicht bremst. */
+export function useProgressSync(ready: boolean, apply: (renew: (item: Item) => Item) => void, friend?: string) {
   const latest = useRef(apply); latest.current = apply;
   useEffect(() => {
-    if (!ready || synced === session.get()) return;
-    const mine = synced = session.get(); let stop = false;
+    const who = `${session.get()}|${friend ?? ''}`; if (!ready || synced === who) return;
+    const mine = synced = who; let stop = false;
     (async () => {
-      for (let i = 0; i < 20 && !stop; i++) {
-        const { updated, covers, more } = await api<{ updated: { gameId: number; achievements: Progress | null }[]; covers: { gameId: number; cover: string }[]; more: boolean }>('POST', '/achievements/sync', {});
+      for (let i = 0; i < 80 && !stop; i++) {
+        const { updated, covers, more } = await api<{ updated: { gameId: number; achievements: Progress | null }[]; covers: { gameId: number; cover: string }[]; more: boolean }>('POST', `/achievements/sync${friend ? `?von=${friend}` : ''}`, {});
         const progress = new Map(updated.map((u) => [u.gameId, u.achievements])); const pictures = new Map(covers.map((c) => [c.gameId, c.cover]));
         if (!stop && (progress.size || pictures.size)) latest.current(({ game, entry }) => ({
           game: pictures.has(game.id) ? { ...game, cover: pictures.get(game.id)! } : game,
@@ -93,7 +93,7 @@ export function useProgressSync(ready: boolean, apply: (renew: (item: Item) => I
       }
     })().catch(() => { /* beim nächsten Besuch noch einmal */ });
     return () => { stop = true; if (synced === mine) synced = ''; };
-  }, [ready]);
+  }, [ready, friend]);
 }
 
 export const euro = (cents: number, currency = 'EUR') => new Intl.NumberFormat('de-DE', { style: 'currency', currency }).format(cents / 100);

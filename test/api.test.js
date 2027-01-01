@@ -306,6 +306,13 @@ test('Medaillen und Profil: Fortschritt kommt gesammelt, Freunde sehen dasselbe 
   await a('PATCH', '/me', { steamId: '76561197960287939' });
   assert.equal((await a('GET', '/profile')).body.items.filter((i) => i.entry.achievements).length, 1);
   assert.equal((await a('PATCH', '/me', { bio: 'x'.repeat(301) })).status, 400);
+  // Besuch eines Freundes lädt den Stand nach, aber nur aus geteilten Listen.
+  await a('PATCH', '/me', { steamId: '76561197960287931' }); await a('PATCH', '/me', { share: { backlog: false } });
+  assert.equal((await b('POST', `/achievements/sync?von=${a.id}`, {})).body.updated.length, 0);
+  await a('PATCH', '/me', { share: { backlog: true } });
+  assert.equal((await (await user())('POST', `/achievements/sync?von=${a.id}`, {})).status, 404);
+  assert.equal((await b('POST', `/achievements/sync?von=${a.id}`, {})).body.updated.length, 3);
+  assert.equal((await b('GET', `/friends/${a.id}/entries`)).body.items.filter((i) => i.entry.achievements).length, 4);
 });
 
 test('Profilbild: nur echte JPEGs, für Freunde sichtbar, entfernbar', async () => {
