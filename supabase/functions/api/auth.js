@@ -15,6 +15,14 @@ export async function checkPassword(pw, stored) {
   return crypto.timingSafeEqual(await scrypt(pw, Buffer.from(salt, 'hex'), 64), Buffer.from(hash, 'hex'));
 }
 
+const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+/** Zufälliger Code mit 80 Bit, ohne leicht verwechselbare Zeichen wie 0 und O. */
+export function newRecoveryCode() {
+  const chars = [...crypto.randomBytes(16)].map((b) => ALPHABET[b % 32]).join('');
+  return chars.match(/.{4}/g).join('-');
+}
+export const hashRecoveryCode = (code) => sha(code.toUpperCase().replace(/[^A-Z0-9]/g, ''));
+
 /** Verschlüsselt die API-Schlüssel der Nutzer, damit sie nicht im Klartext in der Datenbank stehen. */
 export function makeVault(secret) {
   const key = crypto.createHash('sha256').update(secret).digest();

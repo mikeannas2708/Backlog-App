@@ -45,6 +45,22 @@ test('Anmeldung: falsches Passwort, Abmelden, Sperre', async () => {
   assert.equal((await client()('POST', '/register', { email, username: 'anders', password: 'geheim123' })).status, 409);
 });
 
+test('Passwort vergessen: Notfallcode gilt einmal und beendet alte Sitzungen', async () => {
+  const c = await user(); const email = `${c.username}@example.com`;
+  assert.equal((await c('POST', '/me/recovery', { password: 'falsch' })).status, 403);
+  const { recoveryCode } = (await c('POST', '/me/recovery', { password: 'geheim123' })).body;
+  assert.match(recoveryCode, /^([A-Z2-9]{4}-){3}[A-Z2-9]{4}$/);
+  const d = client();
+  assert.equal((await d('POST', '/reset', { email, code: 'AAAA-AAAA-AAAA-AAAA', newPassword: 'neuesPasswort' })).status, 401);
+  assert.equal((await d('POST', '/reset', { email, code: recoveryCode, newPassword: 'kurz' })).status, 400);
+  const ok = await d('POST', '/reset', { email, code: recoveryCode.toLowerCase().replaceAll('-', ' '), newPassword: 'neuesPasswort' });
+  assert.equal(ok.status, 200); assert.notEqual(ok.body.recoveryCode, recoveryCode);
+  assert.equal((await d('GET', '/me')).body.hasRecovery, true);
+  assert.equal((await c('GET', '/me')).status, 401);
+  assert.equal((await client()('POST', '/reset', { email, code: recoveryCode, newPassword: 'nochEinmal' })).status, 401);
+  assert.equal((await client()('POST', '/login', { email, password: 'neuesPasswort' })).status, 200);
+});
+
 test('Steam-Spiel hinzufügen, Genres als Tags, Trailer, halbe Sterne', async () => {
   const c = await user();
   assert.equal((await c('GET', '/search/steam?q=portal')).body[0].extId, '620');

@@ -19,7 +19,7 @@ Jede Änderung auf `main` wird getestet und die Oberfläche automatisch veröffe
 - **Verpassbare Achievements:** RetroAchievements liefert diese Angabe mit. Steam nicht, dort markierst du sie selbst. Freunde sehen deine Markierungen.
 - **RetroAchievements** braucht deinen kostenlosen API-Schlüssel (im Konto eintragen). Steam braucht einen Schlüssel nur für deinen eigenen Fortschritt.
 - **Einladungscode:** Neue Konten gibt es nur mit Code. Er steht in der Tabelle `app.config`, den fertigen Link zeigt die App unter „Freunde“.
-- **Passwort vergessen:** Die App verschickt keine E-Mails. Ein Passwort lässt sich bisher nur in der Datenbank zurücksetzen.
+- **Passwort vergessen:** Jeder Nutzer hat einen Notfallcode, mit dem er sein Passwort zurücksetzt. Die App verschickt keine E-Mails.
 
 ## Entwickeln
 

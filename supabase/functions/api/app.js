@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import express from 'express';
-import { checkPassword, hashPassword, makeLimiter, makeSessions, makeVault } from './auth.js';
+import { checkPassword, hashPassword, hashRecoveryCode, makeLimiter, makeSessions, makeVault, newRecoveryCode } from './auth.js';
 import { guideLinks } from './guides.js';
 import { SourceError } from './sources.js';
 
@@ -85,7 +85,7 @@ export function createApp({ db, sources, config }) {
   // ---------- Konto ----------
   const publicUser = (u) => ({
     id: u.id, email: u.email, username: u.username, steamId: u.steam_id, hasSteamKey: !!u.steam_key,
-    raUser: u.ra_user, hasRaKey: !!u.ra_key,
+    raUser: u.ra_user, hasRaKey: !!u.ra_key, hasRecovery: !!u.recovery_hash,
     share: { backlog: !!u.share_backlog, done: !!u.share_done, wishlist: !!u.share_wishlist },
   });
   const newPassword = (v) => {
@@ -117,8 +117,15 @@ export function createApp({ db, sources, config }) {
     await signupLimit.fail(clientIp(req));
     const user = await db.get('INSERT INTO app.users (email, username, pw_hash, created_at) VALUES (?,?,?,?) ON CONFLICT DO NOTHING RETURNING id', email, username, hash, Date.now())
       ?? fail(409, 'E-Mail-Adresse oder Nutzername ist schon vergeben.');
-    res.status(201).json({ token: await sessions.start(user.id) });
+    const recoveryCode = await renewRecovery(user.id);
+    res.status(201).json({ token: await sessions.start(user.id), recoveryCode });
   });
+  /** Der Code selbst wird nur einmal angezeigt und nie gespeichert, in der Datenbank liegt sein Prüfwert. */
+  const renewRecovery = async (userId) => {
+    const code = newRecoveryCode();
+    await db.run('UPDATE app.users SET recovery_hash = ? WHERE id = ?', hashRecoveryCode(code), userId);
+    return code;
+  };
 
   const dummyHash = hashPassword(crypto.randomUUID());
   api.post('/login', async (req, res) => {
@@ -131,6 +138,21 @@ export function createApp({ db, sources, config }) {
     if (!user || !ok) { await loginLimit.fail(key); await accountLimit.fail(email); fail(401, 'E-Mail-Adresse oder Passwort stimmt nicht.'); }
     await loginLimit.clear(key);
     res.json({ token: await sessions.start(user.id) });
+  });
+
+  api.post('/reset', async (req, res) => {
+    const email = str(req.body?.email, 200, 'Die E-Mail-Adresse').toLowerCase();
+    const code = str(req.body?.code, 60, 'Der Notfallcode');
+    const key = `${clientIp(req)}|${email}`;
+    if (await loginLimit.blocked(key) || await accountLimit.blocked(email)) fail(429, 'Zu viele Versuche. Warte 15 Minuten und probiere es dann noch einmal.');
+    const hash = await hashPassword(newPassword(req.body?.newPassword));
+    // Prüfen und Entwerten in einem Schritt, damit ein Code nur einmal gilt.
+    const user = await db.get('UPDATE app.users SET pw_hash = ?, recovery_hash = NULL WHERE lower(email) = ? AND recovery_hash = ? RETURNING id', hash, email, hashRecoveryCode(code));
+    if (!user) { await loginLimit.fail(key); await accountLimit.fail(email); fail(401, 'E-Mail-Adresse oder Notfallcode stimmt nicht.'); }
+    await loginLimit.clear(key);
+    await db.run('DELETE FROM app.sessions WHERE user_id = ?', user.id);
+    const recoveryCode = await renewRecovery(user.id);
+    res.json({ token: await sessions.start(user.id), recoveryCode });
   });
 
   api.post('/logout', async (req, res) => { await sessions.end(req); res.json({ ok: true }); });
@@ -183,6 +205,10 @@ export function createApp({ db, sources, config }) {
     await db.run('UPDATE app.users SET pw_hash = ? WHERE id = ?', hash, req.user.id);
     await db.run('DELETE FROM app.sessions WHERE user_id = ?', req.user.id);
     res.json({ token: await sessions.start(req.user.id) });
+  });
+  api.post('/me/recovery', async (req, res) => {
+    await confirmPassword(req);
+    res.json({ recoveryCode: await renewRecovery(req.user.id) });
   });
   api.post('/me/delete', async (req, res) => {
     await confirmPassword(req);

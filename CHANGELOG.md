@@ -2,6 +2,11 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.4.0 (2027-01-01)
+
+- Neu: „Passwort vergessen?“ auf der Anmeldeseite. Du setzt dein Passwort mit einem persönlichen Notfallcode zurück.
+- Neu: Den Notfallcode bekommst du bei der Registrierung. Bestehende Nutzer erstellen ihn im Konto.
+
 ## 1.3.0 (2027-01-01)
 
 - Neu: Die App läuft jetzt im Internet auf github.io, auf jedem Gerät mit Browser.

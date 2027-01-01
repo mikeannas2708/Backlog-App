@@ -39,6 +39,7 @@ main > *, .narrow > * { min-width: 0; }
 
 footer { max-width: 1180px; margin: auto; padding: 0 24px 32px; font-size: .9rem; } footer a { color: var(--soft); }
 .news { background: var(--card); border-radius: 10px; padding: 12px 16px; display: flex; flex-wrap: wrap; gap: 4px 12px; font-weight: 620; }
+.code { font-size: 1.3rem; font-weight: 720; font-variant-numeric: tabular-nums; letter-spacing: .04em; background: var(--card); border-radius: 8px; padding: 14px; text-align: center; user-select: all; }
 .release ul { list-style: disc; padding-left: 20px; display: grid; gap: 5px; max-width: 66ch; }
 
 .tabs { display: flex; gap: 6px; flex-wrap: wrap; } .tabs button { background: none; border-color: transparent; color: var(--soft); } .tabs button[aria-pressed=true] { background: var(--ink); color: var(--bg); }

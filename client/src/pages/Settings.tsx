@@ -15,7 +15,7 @@ function Form({ children, onSave, button = 'Speichern' }: { children: ReactNode;
 const Ext = ({ href, children }: { href: string; children: ReactNode }) => <a href={href} target="_blank" rel="noreferrer">{children}</a>;
 
 export function SettingsPage() {
-  const { me, signOut, refresh, say } = useApp(); const [del, setDel] = useState(false); const [error, setError] = useState<string | null>(null);
+  const { me, signOut, refresh, showCode, say } = useApp(); const [del, setDel] = useState(false); const [error, setError] = useState<string | null>(null);
   const drop = async (field: string) => { try { await api('PATCH', '/me', { [field]: null }); await refresh(); } catch (e) { say((e as Error).message); } };
   const key = (has: boolean, field: string) => (has ? <small>Ein Schlüssel ist gespeichert. <button type="button" className="link" onClick={() => drop(field)}>Löschen</button></small> : null);
   const logout = async () => { try { await api('POST', '/logout', {}); signOut(); } catch (e) { say((e as Error).message); } };
@@ -28,6 +28,8 @@ export function SettingsPage() {
       <Form onSave={(d) => api('PATCH', '/me', d)}><label>Steam-ID oder Profil-Link<input name="steamId" defaultValue={me.steamId ?? ''} autoComplete="off" /></label>
         <label>API-Schlüssel<input name="steamKey" type="password" autoComplete="off" placeholder={me.hasSteamKey ? 'Unverändert lassen' : ''} />{key(me.hasSteamKey, 'steamKey')}</label></Form></section>
     <section><h2>Passwort ändern</h2><Form button="Passwort ändern" onSave={(d) => api('POST', '/me/password', d)}><label>Aktuelles Passwort<input name="password" type="password" required autoComplete="current-password" /></label><label>Neues Passwort<input name="newPassword" type="password" required minLength={8} autoComplete="new-password" /></label></Form></section>
+    <section><h2>Notfallcode</h2><p>{me.hasRecovery ? 'Mit deinem Notfallcode kannst du ein vergessenes Passwort zurücksetzen. Ein neuer Code macht den alten ungültig.' : 'Mit einem Notfallcode kannst du dein Passwort zurücksetzen, falls du es vergisst.'}</p>
+      <Form button={me.hasRecovery ? 'Neuen Code erstellen' : 'Code erstellen'} onSave={async (d) => showCode((await api<{ recoveryCode: string }>('POST', '/me/recovery', d)).recoveryCode)}><label>Aktuelles Passwort<input name="password" type="password" required autoComplete="current-password" /></label></Form></section>
     <section><h2>Konto löschen</h2><p>Löscht deine Listen, Bewertungen, Notizen und Freundschaften endgültig.</p><button className="danger" onClick={() => setDel(true)}>Konto löschen</button></section>
     {del && <Dialog title="Konto endgültig löschen?" onClose={() => setDel(false)}><form className="stack" onSubmit={async (e) => { e.preventDefault(); try { await api('POST', '/me/delete', Object.fromEntries(new FormData(e.currentTarget))); signOut(); } catch (x) { setError((x as Error).message); } }}>
       <label>Passwort zur Bestätigung<input name="password" type="password" required autoComplete="current-password" /></label><ErrorNote text={error} /><button className="danger solid">Endgültig löschen</button></form></Dialog>}
