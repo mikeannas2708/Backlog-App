@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ExternalLink, Plus, RefreshCw } from 'lucide-react';
+import { BadgePercent, ExternalLink, Plus, RefreshCw, Tag } from 'lucide-react';
 import { api, offersOf, useLoad, type Item } from '../api';
 import { useApp } from '../main';
-import { Cover, Empty, ErrorNote, Loading, OfferList, PriceTag } from '../ui';
+import { Cover, Empty, ErrorNote, Loading, OfferList, PriceTag, Section } from '../ui';
 
 type Data = { missing: string[]; checkedAt: number | null; items: Item[] };
 export function WishlistPage() {
@@ -29,7 +29,7 @@ export function WishlistPage() {
     {data.missing.length > 0 && <ErrorNote text={`Gerade nicht erreichbar: ${data.missing.join(', ')}. Du siehst dort die zuletzt bekannten Preise.`} />}
     {data.checkedAt ? <p className="muted">Preise vom {new Date(data.checkedAt).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })} Uhr</p> : null}
     {n === 0 && <Empty title="Deine Wishlist ist leer"><p>Trag Spiele ein, die du noch kaufen möchtest. Angebote tauchen dann hier auf.</p><Link className="button primary" to="/hinzufuegen?liste=wishlist">Spiel hinzufügen</Link></Empty>}
-    {deals.length > 0 && <section className="deals"><h2>Gerade im Angebot</h2><ul className="rows">{deals.map(row)}</ul></section>}
-    {rest.length > 0 && <section>{deals.length > 0 && <h2>Ohne Rabatt</h2>}<ul className="rows">{rest.map(row)}</ul></section>}
+    {deals.length > 0 && <Section className="deals" title="Gerade im Angebot" icon={BadgePercent} count={deals.length}><ul className="rows">{deals.map(row)}</ul></Section>}
+    {rest.length > 0 && <Section title={deals.length > 0 ? 'Ohne Rabatt' : 'Gewünschte Spiele'} icon={Tag} count={rest.length}><ul className="rows">{rest.map(row)}</ul></Section>}
   </div>;
 }

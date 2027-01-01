@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { FileSpreadsheet } from 'lucide-react';
 import { api, STATUS, type Status } from '../api';
 import { decodeCsv, gamesFromCsv } from '../csv';
 import { useApp } from '../main';
-import { ErrorNote } from '../ui';
+import { ErrorNote, Section } from '../ui';
 
 type Owned = { extId: string; title: string; thumb: string | null; gone: boolean; have: Status | null; asked?: string };
 type Match = { title: string; exact: boolean; game: Owned | null };
@@ -97,9 +98,9 @@ export function ImportPage() {
         <li><label>Füge den Text hier mit Strg + V ein<textarea rows={4} value="" disabled={!!progress} spellCheck={false} placeholder={progress ?? 'Hier einfügen'} onChange={(e) => read(e.target.value)} /></label></li>
       </ol>
       <p className="muted">Die App liest daraus nur die Nummern deiner Spiele. Der übrige Text bleibt in deinem Browser.</p>
-      <section><h2>Oder aus einer CSV-Datei</h2>
+      <Section title="Oder aus einer CSV-Datei" icon={FileSpreadsheet}>
         <p>Die Datei braucht eine Spalte mit den Steam-Nummern („appid“) oder mit den Spieltiteln („Titel“ oder „Name“). Aus Excel speicherst du sie mit „Speichern unter“ als CSV.</p>
-        <label className="button file"><input type="file" accept=".csv,.tsv,.txt,text/csv" disabled={!!progress} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; readFile(f); }} />CSV-Datei auswählen</label></section>
+        <label className="button file"><input type="file" accept=".csv,.tsv,.txt,text/csv" disabled={!!progress} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; readFile(f); }} />CSV-Datei auswählen</label></Section>
       {progress && <p role="status">{progress}</p>}
       <ErrorNote text={error} />
     </> : <>

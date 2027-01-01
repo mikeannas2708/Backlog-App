@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Users } from 'lucide-react';
 import { ago, STATUS, type Game, type Person, type Status } from '../api';
-import { Cover, ErrorNote, Stars } from '../ui';
+import { Cover, ErrorNote, Section, Stars } from '../ui';
 
 type Event = { id: number; user: Person; kind: 'added' | 'status' | 'rating' | 'import'; status: Status | null; count: number | null; rating: number | null; createdAt: number; game: Game | null };
 export type FeedData = { friends: number; items: Event[] };
@@ -17,8 +18,7 @@ export function Feed({ data, error, reload }: { data?: FeedData; error?: string;
   const [all, setAll] = useState(false);
   if (!data) return error ? <ErrorNote text={error} retry={reload} /> : null;
   if (!data.friends) return null;
-  return <section className="feed"><div className="title-row"><h2>Neues von Freunden</h2>
-    {data.items.length > SHORT && <button className="link" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Weniger anzeigen' : 'Mehr anzeigen'}</button>}</div>
+  return <Section className="feed" title="Neues von Freunden" icon={Users} aside={data.items.length > SHORT && <button className="link" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Weniger anzeigen' : 'Mehr anzeigen'}</button>}>
     {data.items.length ? <ul>{data.items.slice(0, all ? undefined : SHORT).map((e) => {
       const [before, after] = e.kind === 'rating' ? ['hat', 'bewertet'] : (e.kind === 'added' ? ADDED : MOVED)[e.status ?? 'backlog'];
       return <li key={e.id}>
@@ -28,5 +28,5 @@ export function Feed({ data, error, reload }: { data?: FeedData; error?: string;
           {e.rating != null && <Stars value={e.rating} />}<small>{ago(e.createdAt)}</small></div>
       </li>;
     })}</ul> : <p className="muted">Hier erscheint, was deine Freunde eintragen und ändern.</p>}
-  </section>;
+  </Section>;
 }

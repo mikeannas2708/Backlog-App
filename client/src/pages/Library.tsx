@@ -76,6 +76,7 @@ export function GameList({ items, tabs = TABS, base = true, from, onChange }: { 
   const shown = inTab.filter((i) => (!tag || i.entry.tags.includes(tag)) && (!platform || platformOf(i) === platform) && (!heart || i.entry.favorite) && (!ACHIEVEMENTS[got] || ACHIEVEMENTS[got][1](i.entry))
     && (!stars || (stars === 'ohne' ? !i.entry.rating : !!i.entry.rating && Math.floor(i.entry.rating) === Number(stars))) && i.game.title.toLowerCase().includes(q.toLowerCase())).sort(SORT[sort][1]);
   return <>
+    <div className="toolbar">
     <div className="tabs">{tabs.map((t) => <button key={t} aria-pressed={t === tab} onClick={() => set('liste', t)}>
       {STATUS[t]}<span className="count">{items.filter((i) => i.entry.status === t).length}</span></button>)}</div>
     {inTab.length > 0 && <div className="filters">
@@ -91,6 +92,7 @@ export function GameList({ items, tabs = TABS, base = true, from, onChange }: { 
       <label>Tag<select value={tag} onChange={(e) => set('tag', e.target.value)}><option value="">Alle</option>{choices(inTab.flatMap((i) => i.entry.tags), tag)}</select></label>
       <button className="fav" aria-pressed={!!heart} onClick={() => set('herz', heart ? '' : '1')}><Heart size={18} />Lieblingsspiele</button>
     </div>}
+    </div>
     {inTab.length > 0 && (active > 0 || q) && <p className="filter-sum" role="status">{shown.length} von {inTab.length} {inTab.length === 1 ? 'Spiel' : 'Spielen'} <button className="link" onClick={reset}>Filter zurücksetzen</button></p>}
     {shown.length ? view === 'liste' ? <ul className="rows games">{shown.map((item) => { const { game, entry } = item; return <li key={game.id} className={perfect(entry) ? 'perfect' : ''}>
       <Link className="row-link" to={`/spiel/${game.id}${from ? `?von=${from}` : ''}`}><div className="mini"><Cover game={game} /></div>

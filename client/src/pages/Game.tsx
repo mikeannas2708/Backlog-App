@@ -1,9 +1,9 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Check, ChevronDown, ExternalLink, Heart, Send, TriangleAlert, X } from 'lucide-react';
+import { BookOpen, Check, ChevronDown, ExternalLink, Film, Heart, NotebookPen, Puzzle, Send, TriangleAlert, Trophy, X } from 'lucide-react';
 import { api, day, decimal, perfect, STATUS, useLoad, type Achievement, type Entry, type Game, type Guide, type Person, type Status, type Version } from '../api';
 import { useApp } from '../main';
-import { Cover, Dialog, ErrorNote, Loading, Medal, OfferList, StarInput, Stars, Tags } from '../ui';
+import { Cover, Dialog, ErrorNote, Loading, Medal, OfferList, Section, StarInput, Stars, Tags } from '../ui';
 
 type Detail = { game: Game; entry: Entry | null; guides: Guide[]; friends: (Person & { status: Status; rating: number | null })[] };
 
@@ -11,7 +11,7 @@ export function GamePage() {
   const { id } = useParams(); const go = useNavigate(); const { refresh, say } = useApp();
   const { data, error, reload, setData } = useLoad<Detail>(`/games/${id}`);
   const [dialog, setDialog] = useState<'recommend' | 'edit' | 'remove' | 'platform' | null>(null);
-  const [problem, setProblem] = useState<string | null>(null); const [earned, setEarned] = useState<string[]>([]);
+  const [problem, setProblem] = useState<string | null>(null); const [earned, setEarned] = useState<string[]>([]); const [hasDlcs, setHasDlcs] = useState(false);
   if (!data) return error ? <ErrorNote text={error} retry={reload} /> : <Loading />;
   const { game, entry, guides, friends } = data;
 
@@ -28,7 +28,7 @@ export function GamePage() {
 
   return <article className="game">
     <div className="game-side"><div className={`tile-cover ${perfect(entry) ? 'perfect' : ''}`}><Cover game={game} eager />{perfect(entry) && <Medal size={64} />}</div>
-      {(game.source === 'steam' || game.offers.length > 0) && <div className="store"><h2>Preise</h2><OfferList game={game} />{!game.price && game.storeUrl && <a href={game.storeUrl} target="_blank" rel="noreferrer">Im Steam-Shop ansehen <ExternalLink size={14} /></a>}</div>}
+      {(game.source === 'steam' || game.offers.length > 0) && <div className="store box"><header><h2>Preise</h2></header><div className="box-body"><OfferList game={game} />{!game.price && game.storeUrl && <a href={game.storeUrl} target="_blank" rel="noreferrer">Im Steam-Shop ansehen <ExternalLink size={14} /></a>}</div></div>}
     </div>
     <div className="game-main">
       <h1>{game.title}</h1>
@@ -52,10 +52,13 @@ export function GamePage() {
       {friends.length > 0 && <ul className="friend-notes">{friends.map((f) => <li key={f.id}><Link to={`/freunde/${f.id}`}>{f.username}</Link> <span className="muted">{STATUS[f.status]}</span>{f.rating && <Stars value={f.rating} />}</li>)}</ul>}
     </div>
 
-    <section className="wide"><h2>Trailer</h2><Trailer game={game} entry={entry} edit={entry ? () => setDialog('edit') : undefined} /></section>
+    <nav className="jump wide" aria-label="Abschnitte">{([['trailer', 'Trailer', Film], ['guides', 'Guides', BookOpen], ['dlcs', 'DLCs', Puzzle], ['achievements', 'Achievements', Trophy], ['notizen', 'Notizen', NotebookPen]] as const)
+      .filter(([k]) => (k === 'dlcs' ? hasDlcs : k === 'achievements' ? ['steam', 'ra'].includes(game.source) : k === 'notizen' ? !!entry : true))
+      .map(([k, l, Icon]) => <button key={k} onClick={() => document.getElementById(k)?.scrollIntoView()}><Icon size={17} aria-hidden="true" />{l}</button>)}</nav>
+    <Section id="trailer" title="Trailer" icon={Film} className="wide"><Trailer game={game} entry={entry} edit={entry ? () => setDialog('edit') : undefined} /></Section>
     <Guides guides={guides} entry={entry} patch={patch} />
-    <Dlcs game={game} entry={entry} earned={earned} />
-    {game.source !== 'manual' && <Achievements game={game} onOwn={(achievements, dlcs) => { setEarned(dlcs); setData((d) => (d.entry ? { ...d, entry: { ...d.entry, achievements } } : d)); }} friends={friends.filter((f) => f.status !== 'wishlist')} />}
+    <Dlcs game={game} entry={entry} earned={earned} found={setHasDlcs} />
+    {['steam', 'ra'].includes(game.source) && <Achievements game={game} onOwn={(achievements, dlcs) => { setEarned(dlcs); setData((d) => (d.entry ? { ...d, entry: { ...d.entry, achievements } } : d)); }} friends={friends.filter((f) => f.status !== 'wishlist')} />}
     {entry && <Notes key={entry.id} value={entry.notes} save={(notes) => patch({ notes })} />}
 
     {dialog === 'recommend' && <Recommend game={game} close={() => setDialog(null)} />}
@@ -117,22 +120,23 @@ function Guides({ guides, entry, patch }: { guides: Guide[]; entry: Entry | null
     e.preventDefault(); const f = e.currentTarget; const d = Object.fromEntries(new FormData(f)) as unknown as Guide;
     if (await patch({ guides: [...entry!.guides, d] })) f.reset();
   };
-  return <section className="wide"><h2>Guides</h2>
+  return <Section id="guides" title="Guides" icon={BookOpen} className="wide">
     <ul className="guides">
       {entry?.guides.map((g, i) => <li key={g.url + i}><a href={g.url} target="_blank" rel="noreferrer"><strong>{g.title}</strong><span>Dein Link, {new URL(g.url).hostname}</span></a>
         <button className="icon" aria-label={`${g.title} entfernen`} onClick={() => patch({ guides: entry.guides.filter((_, j) => j !== i) })}><X size={16} /></button></li>)}
       {guides.map((g) => <li key={g.url} className={g.missable ? 'miss' : ''}><a href={g.url} target="_blank" rel="noreferrer"><strong>{g.missable && <TriangleAlert size={15} />}{g.title}</strong><span>{g.site}</span></a></li>)}
     </ul>
     {entry && <details><summary>Eigenen Guide verlinken</summary><form className="filters" onSubmit={add}><input name="url" type="url" required placeholder="https://" aria-label="Link zum Guide" /><input name="title" placeholder="Titel (optional)" aria-label="Titel" maxLength={120} /><button>Speichern</button></form></details>}
-  </section>;
+  </Section>;
 }
 
 type Dlc = { id: string; name: string; at: number | null; url: string | null; mine: boolean | null; steam: boolean };
 /** Eigene DLCs zuerst. Ein freigeschaltetes DLC-Achievement beweist, dass das DLC vorhanden ist. */
-function Dlcs({ game, entry, earned }: { game: Game; entry: Entry | null; earned: string[] }) {
+function Dlcs({ game, entry, earned, found }: { game: Game; entry: Entry | null; earned: string[]; found: (some: boolean) => void }) {
   const { data, reload, setData } = useLoad<{ imported: boolean; items: Dlc[] }>(game.source === 'steam' || game.source === 'igdb' ? `/games/${game.id}/dlcs` : null);
   const { say } = useApp(); const [importing, setImporting] = useState(false);
-  if (!data?.items.length) return null;
+  const some = !!data?.items.length; useEffect(() => found(some), [some, found]);
+  if (!data || !some) return null;
   const has = (d: Dlc) => d.mine ?? (d.steam || earned.includes(d.id));
   const toggle = async (d: Dlc) => {
     const apply = (mine: boolean | null) => setData((x) => ({ ...x, items: x.items.map((i) => (i.id === d.id ? { ...i, mine } : i)) })); const on = !has(d);
@@ -141,12 +145,12 @@ function Dlcs({ game, entry, earned }: { game: Game; entry: Entry | null; earned
   const list = (items: Dlc[]) => <ul className="dlcs">{items.map((d) => <li key={d.id}><div className="grow"><strong>{d.url ? <a href={d.url} target="_blank" rel="noreferrer">{d.name}</a> : d.name}</strong><span className="muted">{!d.at ? 'Noch ohne Termin' : d.at > Date.now() ? `Erscheint am ${day(d.at)}` : `Erschienen am ${day(d.at)}`}</span></div>
     {entry && <button className="own" aria-pressed={has(d)} aria-label={`${d.name} habe ich`} onClick={() => toggle(d)}>{has(d) && <Check size={16} />}Habe ich</button>}</li>)}</ul>;
   const mine = entry ? data.items.filter(has) : []; const rest = data.items.filter((d) => !mine.includes(d));
-  return <section className="wide"><h2>DLCs</h2>
+  return <Section id="dlcs" title="DLCs" icon={Puzzle} count={data.items.length} className="wide">
     {entry && <p className="muted">{mine.length ? `Du hast ${mine.length} von ${data.items.length}.` : 'Noch keins als vorhanden markiert.'}{game.source === 'steam' && <> <button className="link" onClick={() => setImporting(true)}>{data.imported ? 'Käufe aus Steam erneuern' : 'Käufe aus Steam übernehmen'}</button></>}</p>}
     {mine.length > 0 && list(mine)}
     {rest.length > 0 && (mine.length || rest.length > 6 ? <details><summary>{mine.length ? `${rest.length} weitere` : `Alle ${rest.length} anzeigen`}</summary>{list(rest)}</details> : list(rest))}
     {importing && <SteamApps close={() => setImporting(false)} done={() => { setImporting(false); say('Deine Steam-Käufe sind übernommen'); reload(); }} />}
-  </section>;
+  </Section>;
 }
 
 /** Welche DLCs jemand besitzt, zeigt Steam nur im eigenen Browser. Übertragen werden nur die Nummern der Käufe. */
@@ -265,16 +269,16 @@ function Achievements({ game, friends, onOwn }: { game: Game; friends: Person[];
   const current = waiting ? undefined : view?.data; const total = current?.items.length ?? 0;
   const got = current?.items.filter((a) => a.unlocked).length ?? 0;
   const bar = waiting || current?.state === 'ok';
-  return <section className="wide ach-section"><h2>{game.source === 'ra' ? 'RetroAchievements' : 'Steam-Achievements'}</h2>
+  return <Section id="achievements" title={game.source === 'ra' ? 'RetroAchievements' : 'Steam-Achievements'} icon={Trophy} className="wide ach-section">
     {(friends.length > 0 || bar) && <div className="ach-head" ref={head}>{friends.length > 0 && <div className="tabs" role="group" aria-label="Wessen Fortschritt"><button aria-pressed={!friend} onClick={() => show()}>Dein Fortschritt</button>{friends.map((f) => <button key={f.id} aria-pressed={f === friend} onClick={() => show(f.id)}>{f.username}</button>)}</div>}
       {bar && <div className="progress" aria-live="polite"><progress max={total || 1} value={got} aria-label="Fortschritt" /><span>{waiting ? 'Wird geladen' : current?.progress === 'ok' ? `${got} von ${total} freigeschaltet` : 'Kein Fortschritt verfügbar'}</span></div>}</div>}
-    <div className="ach-body" inert={waiting}>{body()}</div></section>;
+    <div className="ach-body" inert={waiting}>{body()}</div></Section>;
 }
 
 function Notes({ value, save }: { value: string; save: (v: string) => Promise<boolean> }) {
   const [text, setText] = useState(value); const [saved, setSaved] = useState(value);
-  return <section className="wide"><h2>Notizen</h2><textarea rows={4} maxLength={5000} value={text} onChange={(e) => setText(e.target.value)} aria-label="Notizen" placeholder="Nur für dich sichtbar" />
-    {text !== saved && <button className="primary" onClick={async () => { if (await save(text)) setSaved(text); }}>Notiz speichern</button>}</section>;
+  return <Section id="notizen" title="Notizen" icon={NotebookPen} className="wide"><textarea rows={4} maxLength={5000} value={text} onChange={(e) => setText(e.target.value)} aria-label="Notizen" placeholder="Nur für dich sichtbar" />
+    {text !== saved && <button className="primary" onClick={async () => { if (await save(text)) setSaved(text); }}>Notiz speichern</button>}</Section>;
 }
 
 function Recommend({ game, close }: { game: Game; close: () => void }) {

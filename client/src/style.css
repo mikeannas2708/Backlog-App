@@ -30,10 +30,10 @@ label, .label { font-weight: 620; } label > input, label > select, label > texta
 .top { background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
 .top-in { max-width: 1180px; margin: auto; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 64px; }
 .brand { display: flex; align-items: center; gap: 9px; font-weight: 780; font-size: 1.15rem; color: var(--ink); text-decoration: none; letter-spacing: -.02em; } .brand.big { font-size: 1.7rem; }
-nav { display: flex; gap: 4px; } nav a { display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 13px; border-radius: 8px; color: var(--soft); text-decoration: none; font-weight: 620; position: relative; }
+.top nav { display: flex; gap: 4px; } nav a { display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 13px; border-radius: 8px; color: var(--soft); text-decoration: none; font-weight: 620; position: relative; }
 nav a:hover { color: var(--ink); } nav a.active { color: var(--ink); background: var(--bg); } nav a.nav-add { background: var(--berry); color: var(--berry-ink); }
 .badge { background: var(--berry); color: var(--berry-ink); border-radius: 10px; font-size: .78rem; min-width: 20px; line-height: 20px; text-align: center; padding: 0 5px; }
-main { max-width: 1180px; margin: auto; padding: 36px 24px 80px; display: grid; gap: 22px; } .narrow { max-width: 780px; display: grid; gap: 22px; } section { display: grid; gap: 14px; min-width: 0; } .narrow section { margin-top: 18px; }
+main { max-width: 1180px; margin: auto; padding: 36px 24px 80px; display: grid; gap: 22px; } .narrow { max-width: 780px; display: grid; gap: 22px; } section { display: grid; gap: 14px; min-width: 0; }
 main > *, .narrow > * { min-width: 0; }
 .title-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
 
@@ -105,7 +105,7 @@ dialog { border: 0; border-radius: 14px; padding: 0; background: var(--bg); colo
 .spin { animation: spin 1s linear infinite; } @keyframes spin { to { transform: rotate(1turn); } }
 @media (max-width: 760px) {
   .top { position: static; } .top-in { min-height: 54px; padding: 0 16px; } main { padding: 24px 16px 40px; } footer { padding: 0 16px 110px; }
-  nav { position: fixed; z-index: 10; inset: auto 0 0; background: var(--card); border-top: 1px solid var(--line); justify-content: space-around; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); gap: 0; } nav a { flex: 1; flex-direction: column; gap: 2px; font-size: .72rem; padding: 5px 0; justify-content: center; } nav .badge { position: absolute; top: 0; left: calc(50% + 6px); }
+  .top nav { position: fixed; z-index: 10; inset: auto 0 0; background: var(--card); border-top: 1px solid var(--line); justify-content: space-around; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); gap: 0; } nav a { flex: 1; flex-direction: column; gap: 2px; font-size: .72rem; padding: 5px 0; justify-content: center; } nav .badge { position: absolute; top: 0; left: calc(50% + 6px); }
   .grid { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 22px 14px; }
   .game { grid-template-columns: minmax(0, 1fr); gap: 22px; } .game-side { grid-template-columns: 124px minmax(0, 1fr); align-items: end; } .toast { bottom: 92px; }
   .shelf { padding: 16px; } .shelf ul { --n: 2; --gap: 14px; } .arrow.left { left: -14px; } .arrow.right { right: -14px; } .avatar { width: 64px; height: 64px; font-size: 1.8rem; } .stats { grid-template-columns: repeat(2, 1fr); }
@@ -131,3 +131,18 @@ dialog { border: 0; border-radius: 14px; padding: 0; background: var(--bg); colo
 .achs input[type=checkbox] { flex: none; width: 22px; height: 22px; min-height: 0; margin: 0; accent-color: var(--berry); }
 .assign-bar { position: sticky; bottom: 12px; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; background: var(--card); border: 1px solid var(--ink); border-radius: 10px; padding: 10px 14px; } .assign-bar select { flex: 1 1 180px; width: auto; margin: 0; }
 @media (max-width: 760px) { .assign-bar { bottom: 76px; } }
+:root { --band: #dfe0ea; --field: #f8f9f9; } @media (prefers-color-scheme: dark) { :root { --band: #34334a; --field: #1f1e27; } }
+.box { display: block; background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 1px 3px #0000001f; scroll-margin-top: 80px; }
+.box > header { display: flex; align-items: center; gap: 11px; flex-wrap: wrap; min-height: 54px; padding: 9px 20px; background: var(--band); border-bottom: 1px solid var(--line); border-radius: 13px 13px 0 0; } .box > header .aside { margin-left: auto; }
+.box-icon { width: 34px; height: 34px; border-radius: 9px; background: var(--berry); color: var(--berry-ink); display: grid; place-items: center; flex: none; }
+.box-body { padding: 18px 20px 20px; display: grid; gap: 14px; } .box-body > * { min-width: 0; }
+.box .rows > li, .box .dlcs li, .box .achs li:not(.miss, .ach-set), .box .guides li:not(.miss), .box .recs li, .box .perfect-note, .feed.box li, .box .trailer-none { background: var(--bg); } .box .guides li { border-color: transparent; } .box input, .box textarea { background: var(--field); }
+.wide { padding-top: 0; } .game { gap: 26px 40px; } .ach-section .box-body { display: block; } .ach-section .ach-head { background: var(--card); margin: -8px 0 0; } .box .trailer { max-width: none; }
+.jump { display: flex; flex-wrap: wrap; gap: 8px; } .jump button { min-height: 40px; }
+.store.box { display: block; } .store.box > header { min-height: 42px; padding: 6px 15px; } .store .box-body { padding: 12px 15px; gap: 6px; }
+.toolbar { display: grid; gap: 14px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; box-shadow: 0 1px 3px #0000001f; } .toolbar input, .toolbar select, .toolbar .filters button, .toolbar .filter-box button, .toolbar .views { background: var(--field); } .toolbar .views button { background: none; } .toolbar .views button[aria-pressed=true] { background: var(--ink); } .toolbar .filter-box { background: none; border-width: 1px 0 0; border-radius: 0; padding: 14px 0 0; }
+.panel, .shelf, .stats div, .news { border: 1px solid var(--line); box-shadow: 0 1px 3px #0000001f; }
+@media (max-width: 760px) { .box { scroll-margin-top: 12px; } .box > header { padding: 8px 14px; } .box-body { padding: 14px; } .toolbar { padding: 12px; } .game-side .store { align-self: end; } .jump { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -16px; padding: 3px 16px; } .jump button { flex: none; } }
+.store .offers li:first-child { border-top: 0; padding-top: 0; }
+.shelf h2 { margin: -20px -22px 4px; padding: 12px 22px; background: var(--band); border-bottom: 1px solid var(--line); border-radius: 13px 13px 0 0; }
+@media (max-width: 760px) { .shelf h2 { margin: -16px -16px 4px; padding: 11px 16px; } }

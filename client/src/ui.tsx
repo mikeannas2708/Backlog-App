@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { ExternalLink, X } from 'lucide-react';
+import { ExternalLink, X, type LucideIcon } from 'lucide-react';
 import { decimal, euro, offersOf, type Game, type Price } from './api';
 
 /** Immer hochkant und randlos. Von breiten Bildern ist die Mitte zu sehen. */
@@ -74,6 +74,10 @@ export function Tags({ tags, onChange }: { tags: string[]; onChange?: (t: string
     {onChange && <form onSubmit={add}><input className="tag-new" value={draft} maxLength={40} onChange={(e) => setDraft(e.target.value)} placeholder="Tag ergänzen" aria-label="Neuer Tag" /></form>}
   </div>;
 }
+
+/** Abgesetzter Bereich einer Seite mit eigener Kopfzeile. */
+export const Section = ({ title, icon: Icon, id, count, aside, className = '', children }: { title: string; icon?: LucideIcon; id?: string; count?: number; aside?: ReactNode; className?: string; children: ReactNode }) =>
+  <section id={id} className={`box ${className}`}><header>{Icon && <span className="box-icon"><Icon size={19} aria-hidden="true" /></span>}<h2>{title}</h2>{count != null && <span className="count">{count}</span>}{aside && <div className="aside">{aside}</div>}</header><div className="box-body">{children}</div></section>;
 
 export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
