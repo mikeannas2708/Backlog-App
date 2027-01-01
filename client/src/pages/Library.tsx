@@ -95,9 +95,9 @@ export function GameList({ items, tabs = TABS, base = true, from, onChange }: { 
     </div>
     {inTab.length > 0 && (active > 0 || q) && <p className="filter-sum" role="status">{shown.length} von {inTab.length} {inTab.length === 1 ? 'Spiel' : 'Spielen'} <button className="link" onClick={reset}>Filter zurücksetzen</button></p>}
     {shown.length ? view === 'liste' ? <ul className="rows games">{shown.map((item) => { const { game, entry } = item; return <li key={game.id} className={perfect(entry) ? 'perfect' : ''}>
-      <Link className="row-link" to={`/spiel/${game.id}${from ? `?von=${from}` : ''}`}><div className="mini"><Cover game={game} />{perfect(entry) && <Sparkles seed={game.id} small />}</div>
+      <Link className="row-link" to={`/spiel/${game.id}${from ? `?von=${from}` : ''}`}><div className="mini"><Cover game={game} /></div>
         <div className="grow"><strong>{game.title}</strong><span className="muted">{[game.platform, ...entry.tags.slice(0, 3)].filter(Boolean).join(', ')}</span>{entry.achievements && <span className="muted">{entry.achievements.unlocked} von {entry.achievements.total} Achievements</span>}</div></Link>
-      {perfect(entry) && <Medal size={38} />}
+      {perfect(entry) && <><Sparkles seed={game.id} row /><Medal size={38} /></>}
       {entry.rating ? <Stars value={entry.rating} /> : null}{onChange ? picker(item) : entry.favorite && <HeartMark />}</li>; })}</ul>
       : <ul className="grid">{shown.map((item) => { const { game, entry } = item; return <GameTile key={game.id} game={game} from={from} perfect={perfect(entry)} overlay={entry.favorite && <HeartMark />}>
       <div className="tile-meta">{entry.rating ? <Stars value={entry.rating} /> : <span className="muted">{game.platform ?? entry.tags[0] ?? ''}</span>}</div>{onChange && <MoveMenu item={item} busy={moving.has(game.id)} change={(c) => change(item, c)} />}

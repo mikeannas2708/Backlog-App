@@ -106,10 +106,11 @@ export const Medal = ({ size = 44 }: { size?: number }) => <svg className="medal
 
 /** Platz in Prozent, Größe in Prozent der Cover-Breite, Versatz in Sekunden. */
 const STARS: [x: number, y: number, size: number, delay: number][] = [[20, 27, 17, 0], [78, 36, 22, 1.1], [46, 12, 12, 2.3], [32, 58, 24, 1.7], [66, 70, 13, .5], [13, 82, 15, 2.8], [55, 44, 11, 3.2]];
-const SMALL: typeof STARS = [[22, 25, 40, 0], [66, 48, 52, 1.3], [28, 76, 36, 2.6]];
+/** Für die Zeilen der Listenansicht, Größe in Pixeln. */
+const ROW: typeof STARS = [[2, 24, 22, 0], [5, 74, 18, 2], [36, 22, 20, 1.2], [45, 76, 26, 3.1], [54, 34, 16, 2.4], [61, 72, 20, .6], [73, 20, 18, 1.7], [97, 78, 22, 2.8]];
 /** Funkeln und ein wandernder Lichtschein für komplett gemeisterte Spiele. seed versetzt den Ablauf, damit nicht alle Cover gleichzeitig blitzen. */
-export const Sparkles = ({ seed, small }: { seed: number; small?: boolean }) => <span className="sparkles" aria-hidden="true" style={{ '--shift': `${-(seed * 7 % 40) / 10}s` } as CSSProperties}>
-  {(small ? SMALL : STARS).map(([x, y, size, delay]) => <svg key={x} viewBox="0 0 24 24" style={{ left: `${x}%`, top: `${y}%`, width: `${size}%`, animationDelay: `calc(var(--shift) - ${delay}s)` }}><path d="M12 0c.9 7.200 3.800 11.100 12 12-8.200.9-11.100 4.800-12 12-.9-7.200-3.800-11.100-12-12C8.200 11.100 11.100 7.200 12 0z" /></svg>)}</span>;
+export const Sparkles = ({ seed, row }: { seed: number; row?: boolean }) => <span className={`sparkles ${row ? 'in-row' : ''}`} aria-hidden="true" style={{ '--shift': `${-(seed * 7 % 40) / 10}s` } as CSSProperties}>
+  {(row ? ROW : STARS).map(([x, y, size, delay]) => <svg key={x} viewBox="0 0 24 24" style={{ left: `${x}%`, top: `${y}%`, width: row ? size : `${size}%`, animationDelay: `calc(var(--shift) - ${delay}s)` }}><path d="M12 0c.9 7.200 3.800 11.100 12 12-8.200.9-11.100 4.800-12 12-.9-7.200-3.800-11.100-12-12C8.200 11.100 11.100 7.200 12 0z" /></svg>)}</span>;
 /** Cover mit allem, was zu einem komplett gemeisterten Spiel gehört. */
 export const TileCover = ({ game, perfect, eager, medal, children }: { game: Game; perfect?: boolean; eager?: boolean; medal?: number; children?: ReactNode }) =>
   <div className={`tile-cover ${perfect ? 'perfect' : ''}`}><Cover game={game} eager={eager} />{perfect && <Sparkles seed={game.id} />}{children}{perfect && <Medal size={medal} />}</div>;
