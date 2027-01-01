@@ -30,7 +30,8 @@ export function Auth({ mode, done, showCode }: { mode: keyof typeof MODES; done:
       <p className="brand big"><img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" width="40" height="40" />Speicherstand</p>
       <h1>{m.title}</h1>
       <form onSubmit={submit} className="stack" key={mode}>
-        <label>E-Mail<input name="email" type="email" autoComplete="email" required maxLength={200} /></label>
+        {neu ? <label>E-Mail<input name="email" type="email" autoComplete="email" required maxLength={200} /></label>
+          : <label>E-Mail oder Nutzername<input name="login" autoComplete="username" autoCapitalize="none" spellCheck={false} required maxLength={200} /></label>}
         {neu && <label>Nutzername<input name="username" autoComplete="username" required minLength={3} maxLength={24} /><small>So finden dich deine Freunde.</small></label>}
         {reset && <label>Notfallcode<input name="code" required maxLength={60} autoComplete="off" autoCapitalize="characters" spellCheck={false} /><small>Du hast ihn bei der Registrierung oder im Konto bekommen.</small></label>}
         <label>{reset ? 'Neues Passwort' : 'Passwort'}<input name={reset ? 'newPassword' : 'password'} type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required minLength={mode === 'login' ? 1 : 8} maxLength={200} />{mode !== 'login' && <small>Mindestens 8 Zeichen.</small>}</label>

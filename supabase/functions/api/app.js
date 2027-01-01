@@ -130,28 +130,34 @@ export function createApp({ db, sources, config }) {
     return code;
   };
 
+  /** E-Mail oder Nutzername. Verwechseln geht nicht, denn Nutzernamen dürfen kein @ enthalten. */
+  const userByLogin = async (req) => {
+    const login = str(req.body?.login ?? req.body?.email, 200, 'E-Mail oder Nutzername').toLowerCase();
+    const user = await db.get(`SELECT * FROM app.users WHERE lower(${login.includes('@') ? 'email' : 'username'}) = lower(?)`, login);
+    // Gezählt wird pro Konto, damit der Wechsel zwischen Name und E-Mail keine zusätzlichen Versuche bringt.
+    return { user, account: user ? `id${user.id}` : login };
+  };
   const dummyHash = hashPassword(crypto.randomUUID());
   api.post('/login', async (req, res) => {
-    const email = str(req.body?.email, 200, 'Die E-Mail-Adresse').toLowerCase();
     const password = typeof req.body?.password === 'string' ? req.body.password.slice(0, 200) : '';
-    const key = `${clientIp(req)}|${email}`;
-    if (await loginLimit.blocked(key) || await accountLimit.blocked(email)) fail(429, 'Zu viele Versuche. Warte 15 Minuten und probiere es dann noch einmal.');
-    const user = await db.get('SELECT * FROM app.users WHERE lower(email) = ?', email);
+    const { user, account } = await userByLogin(req);
+    const key = `${clientIp(req)}|${account}`;
+    if (await loginLimit.blocked(key) || await accountLimit.blocked(account)) fail(429, 'Zu viele Versuche. Warte 15 Minuten und probiere es dann noch einmal.');
     const ok = await checkPassword(password, user?.pw_hash ?? await dummyHash);
-    if (!user || !ok) { await loginLimit.fail(key); await accountLimit.fail(email); fail(401, 'E-Mail-Adresse oder Passwort stimmt nicht.'); }
+    if (!user || !ok) { await loginLimit.fail(key); await accountLimit.fail(account); fail(401, 'Die Anmeldedaten stimmen nicht.'); }
     await loginLimit.clear(key);
     res.json({ token: await sessions.start(user.id) });
   });
 
   api.post('/reset', async (req, res) => {
-    const email = str(req.body?.email, 200, 'Die E-Mail-Adresse').toLowerCase();
     const code = str(req.body?.code, 60, 'Der Notfallcode');
-    const key = `${clientIp(req)}|${email}`;
-    if (await loginLimit.blocked(key) || await accountLimit.blocked(email)) fail(429, 'Zu viele Versuche. Warte 15 Minuten und probiere es dann noch einmal.');
+    const { user: found, account } = await userByLogin(req);
+    const key = `${clientIp(req)}|${account}`;
+    if (await loginLimit.blocked(key) || await accountLimit.blocked(account)) fail(429, 'Zu viele Versuche. Warte 15 Minuten und probiere es dann noch einmal.');
     const hash = await hashPassword(newPassword(req.body?.newPassword));
     // Prüfen und Entwerten in einem Schritt, damit ein Code nur einmal gilt.
-    const user = await db.get('UPDATE app.users SET pw_hash = ?, recovery_hash = NULL WHERE lower(email) = ? AND recovery_hash = ? RETURNING id', hash, email, hashRecoveryCode(code));
-    if (!user) { await loginLimit.fail(key); await accountLimit.fail(email); fail(401, 'E-Mail-Adresse oder Notfallcode stimmt nicht.'); }
+    const user = await db.get('UPDATE app.users SET pw_hash = ?, recovery_hash = NULL WHERE id = ? AND recovery_hash = ? RETURNING id', hash, found?.id ?? 0, hashRecoveryCode(code));
+    if (!user) { await loginLimit.fail(key); await accountLimit.fail(account); fail(401, 'Die Angaben oder der Notfallcode stimmen nicht.'); }
     await loginLimit.clear(key);
     await db.run('DELETE FROM app.sessions WHERE user_id = ?', user.id);
     const recoveryCode = await renewRecovery(user.id);

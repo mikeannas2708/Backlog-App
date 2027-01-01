@@ -2,6 +2,10 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.6.0 (2027-01-01)
+
+- Neu: Du kannst dich mit deiner E-Mail-Adresse oder deinem Nutzernamen anmelden. Das gilt auch für „Passwort vergessen?“.
+
 ## 1.5.0 (2027-01-01)
 
 - Neu: „Mit Steam verbinden“ im Konto. Dein Achievement-Fortschritt erscheint damit ohne API-Schlüssel.

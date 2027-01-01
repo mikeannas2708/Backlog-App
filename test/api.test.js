@@ -45,6 +45,16 @@ test('Anmeldung: falsches Passwort, Abmelden, Sperre', async () => {
   assert.equal((await client()('POST', '/register', { email, username: 'anders', password: 'geheim123' })).status, 409);
 });
 
+test('Anmelden mit E-Mail oder Nutzername, Fehlversuche zählen gemeinsam', async () => {
+  const c = await user(); const email = `${c.username}@example.com`;
+  for (const login of [c.username, c.username.toUpperCase(), email]) assert.equal((await client()('POST', '/login', { login, password: 'geheim123' })).status, 200);
+  const { recoveryCode } = (await c('POST', '/me/recovery', { password: 'geheim123' })).body;
+  assert.equal((await client()('POST', '/reset', { login: c.username, code: recoveryCode, newPassword: 'neuesPasswort' })).status, 200);
+  assert.equal((await client()('POST', '/login', { login: 'gibtsnicht', password: 'x' })).status, 401);
+  for (let i = 0; i < 10; i++) await client()('POST', '/login', { login: i % 2 ? email : c.username, password: 'nein' });
+  assert.equal((await client()('POST', '/login', { login: email, password: 'neuesPasswort' })).status, 429);
+});
+
 test('Passwort vergessen: Notfallcode gilt einmal und beendet alte Sitzungen', async () => {
   const c = await user(); const email = `${c.username}@example.com`;
   assert.equal((await c('POST', '/me/recovery', { password: 'falsch' })).status, 403);
