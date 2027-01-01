@@ -4,17 +4,6 @@ import { api, STATUS, useLoad, type SearchHit, type Status } from '../api';
 import { useApp } from '../main';
 import { Empty, ErrorNote, Loading, Tags } from '../ui';
 
-let prepared = false;
-/** Lädt im Hintergrund die Spielelisten von RetroAchievements, damit die Suche alle Konsolen kennt. */
-async function prepare() {
-  if (prepared) return; prepared = true;
-  try {
-    for (let i = 0; i < 30; i++) {
-      if (!(await api<{ more: boolean }>('POST', '/search/prepare', {})).more) return;
-      await new Promise((r) => { setTimeout(r, 500); });
-    }
-  } catch { prepared = false; }
-}
 const LAST = 'plattform';
 
 export function AddPage() {
@@ -27,7 +16,6 @@ export function AddPage() {
   const [busy, setBusy] = useState<string | null>(null); const [error, setError] = useState<string | null>(null);
   const [chosen, setChosen] = useState<Record<string, string>>({});
   useEffect(() => { const t = setTimeout(() => setTerm(q.trim()), 350); return () => clearTimeout(t); }, [q]);
-  useEffect(() => { if (me.hasRaKey) prepare(); }, [me.hasRaKey]);
   const found = useLoad<{ hits: SearchHit[]; missing: string[] }>(!manual && term.length > 1 ? `/search?q=${encodeURIComponent(term)}` : null);
 
   const add = async (body: object, key: string) => {

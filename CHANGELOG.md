@@ -2,6 +2,11 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.20.0 (2027-01-01)
+
+- Neu: Die App heißt jetzt „Backlog/Spielesammlung“ und hat ein Videothekenregal als Logo.
+- Behoben: Die Spielelisten von RetroAchievements wurden nicht vollständig geladen, deshalb fehlten Retrospiele in der Suche.
+
 ## 1.19.0 (2027-01-01)
 
 - Neu: Beim Hinzufügen gibt es nur noch eine Suche. Sie durchsucht Steam, RetroAchievements und die Spieledatenbank gleichzeitig und zeigt jedes Spiel einmal, mit allen Plattformen zur Auswahl.

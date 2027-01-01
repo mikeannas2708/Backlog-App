@@ -1,6 +1,6 @@
 {
   "name": "speicherstand",
-  "version": "1.19.0",
+  "version": "1.20.0",
   "private": true,
   "type": "module",
   "description": "Videospiel-Backlog mit Bewertungen, Achievements, Freunden und Wishlist",

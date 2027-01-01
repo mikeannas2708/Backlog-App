@@ -151,6 +151,7 @@ test('RetroAchievements: Schlüssel nötig, verpassbare offiziell markiert, Schl
   await c('PATCH', '/me', { raKey: 'SUPERGEHEIM', raUser: 'mike' });
   assert.ok(!JSON.stringify((await c('GET', '/me')).body).includes('SUPERGEHEIM'));
   assert.ok(!(await db.get('SELECT ra_key FROM app.users WHERE id = ?', c.id)).ra_key.includes('SUPERGEHEIM'));
+  assert.equal((await c('POST', '/search/prepare')).body.more, true);
   assert.equal((await c('POST', '/search/prepare')).body.more, false);
   const [hit] = (await c('GET', '/search?q=chrono%20trigger')).body.hits;
   assert.deepEqual(hit.options.map((o) => [o.source, o.extId, o.name]), [['ra', '319', 'SNES/Super Famicom (RetroAchievements)'], ['igdb', '10-48', 'PlayStation 4']]);

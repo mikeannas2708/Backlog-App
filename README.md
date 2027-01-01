@@ -1,4 +1,4 @@
-# Speicherstand
+# Backlog/Spielesammlung
 
 Browser-App für deinen Videospiel-Backlog: Listen, Bewertungen mit halben Sternen, Achievements, Freunde und Wishlist mit Steam-Angeboten.
 

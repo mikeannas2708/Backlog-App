@@ -24,12 +24,26 @@ const AppCtx = createContext<Ctx>(null!);
 export const useApp = () => useContext(AppCtx);
 
 const ICON = `${import.meta.env.BASE_URL}icon.svg`;
-const Mark = () => <img src={ICON} alt="" width="26" height="26" />;
+const Mark = () => <img src={ICON} alt="" width="32" height="32" />;
+
+let prepared = false;
+/** Lädt im Hintergrund die Spielelisten von RetroAchievements für die Suche. Langsam, denn zu schnelle Anfragen werden dort abgewiesen. */
+async function prepare() {
+  if (prepared) return; prepared = true;
+  try {
+    for (let i = 0; i < 90; i++) {
+      const { more, wait } = await api<{ more: boolean; wait?: number }>('POST', '/search/prepare', {});
+      if (!more) return;
+      await new Promise((r) => { setTimeout(r, (wait ?? 3) * 1000); });
+    }
+  } catch { prepared = false; }
+}
 
 function Shell({ news, closeNews, code, closeCode }: { news: boolean; closeNews: () => void; code: string | null; closeCode: () => void }) {
   const { me } = useApp();
   const { pathname } = useLocation();
   useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+  useEffect(() => { if (me.hasRaKey) prepare(); }, [me.hasRaKey]);
   const hintKey = `notfallcode-hinweis-zu-${me.id}`;
   const [hint, setHint] = useState(() => { try { return !localStorage.getItem(hintKey); } catch { return true; } });
   const closeHint = () => { setHint(false); try { localStorage.setItem(hintKey, '1'); } catch { /* dann gilt es nur bis zum Neuladen */ } };
@@ -37,7 +51,7 @@ function Shell({ news, closeNews, code, closeCode }: { news: boolean; closeNews:
   const badge = (n: number, what: string) => n > 0 && <b className="badge" aria-label={`${n} ${what}`}>{n}</b>;
   return <>
     <header className="top"><div className="top-in">
-      <NavLink to="/" className="brand"><Mark />Speicherstand</NavLink>
+      <NavLink to="/" className="brand"><Mark /><span>Backlog/<wbr />Spielesammlung</span></NavLink>
       <nav aria-label="Hauptmenü">
         <NavLink to="/" end><Library size={20} /><span>Bibliothek</span></NavLink>
         <NavLink to="/wishlist"><Tag size={20} /><span>Wishlist</span>{badge(me.badges.deals, 'Angebote')}</NavLink>

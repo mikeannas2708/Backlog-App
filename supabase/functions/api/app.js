@@ -4,7 +4,7 @@ import express from 'express';
 import { checkPassword, hashPassword, hashRecoveryCode, makeLimiter, makeSessions, makeVault, newRecoveryCode } from './auth.js';
 import { guideLinks } from './guides.js';
 import { mergeHits } from './search.js';
-import { norm, platformList, SourceError } from './sources.js';
+import { norm, platformList, RETRO, SourceError } from './sources.js';
 
 const HOUR = 3600e3;
 const STATUSES = ['backlog', 'playing', 'done', 'dropped', 'wishlist'];
@@ -401,7 +401,7 @@ export function createApp({ db, sources, config }) {
     }));
     res.json({ hits: mergeHits(term, found), missing });
   });
-  /** Lädt die Spielelisten der Konsolen, ein paar je Aufruf. Die App ruft das auf, solange more gesetzt ist, und danach erst wieder nach einer Woche. */
+  /** Lädt die Spielelisten der Konsolen, eine je Aufruf, die bekannten zuerst. Die App ruft das auf, solange more gesetzt ist, und danach erst wieder nach einer Woche. */
   api.post('/search/prepare', async (req, res) => {
     const key = raKey(req.user); const old = Date.now() - 7 * 24 * HOUR; if (!key) return res.json({ more: false });
     try {
@@ -409,15 +409,15 @@ export function createApp({ db, sources, config }) {
         await db.run(`INSERT INTO app.ra_consoles (id, name, listed_at) SELECT x.id, x.name, ?::float8 FROM jsonb_to_recordset(?::text::jsonb) AS x(id int, name text)
           ON CONFLICT (id) DO UPDATE SET name = excluded.name, listed_at = excluded.listed_at`, Date.now(), JSON.stringify(await sources.raConsoles(key)));
       }
-      const due = await db.all('SELECT id FROM app.ra_consoles WHERE fetched_at < ? ORDER BY fetched_at, id LIMIT 5', old);
-      await Promise.all(due.slice(0, 4).map(async ({ id }) => {
+      const due = await db.all("SELECT id FROM app.ra_consoles WHERE fetched_at < ? ORDER BY array_position(string_to_array(?, '|'), name), id LIMIT 2", old, Object.keys(RETRO).join('|'));
+      for (const { id } of due.slice(0, 1)) {
         const games = (await sources.raGames(id, key)).map((g) => ({ id: Number(g.extId), title: g.title, icon: g.cover, words: norm(g.title) }));
         await db.run(`INSERT INTO app.ra_games (id, console_id, title, icon, words) SELECT x.id, ?::int, x.title, x.icon, x.words FROM jsonb_to_recordset(?::text::jsonb) AS x(id int, title text, icon text, words text)
           ON CONFLICT (id) DO UPDATE SET console_id = excluded.console_id, title = excluded.title, icon = excluded.icon, words = excluded.words`, id, JSON.stringify(games));
         await db.run('UPDATE app.ra_consoles SET fetched_at = ? WHERE id = ?', Date.now(), id);
-      }));
-      res.json({ more: due.length > 4 });
-    } catch (e) { console.error('RetroAchievements, Spielelisten:', e.message); res.json({ more: false }); }
+      }
+      res.json({ more: due.length > 1 });
+    } catch (e) { console.error('RetroAchievements, Spielelisten:', e.message); res.json(e.status === 429 ? { more: true, wait: 60 } : { more: false }); }
   });
 
   const entryOf = (userId, gameId) => db.get('SELECT * FROM app.entries WHERE user_id = ? AND game_id = ?', userId, gameId);
