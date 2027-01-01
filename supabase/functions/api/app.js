@@ -498,8 +498,11 @@ export function createApp({ db, sources, config }) {
   });
 
   // ---------- Achievements ----------
+  /** Mit ?von=ID kommt der Fortschritt eines Freundes, sofern er das Spiel in einer geteilten Liste führt. */
   api.get('/games/:id/achievements', async (req, res) => {
     const g = await gameFor(req.user, req.params.id); const u = req.user;
+    const friend = req.query.von ? (await friendsWith(u.id, g.id)).find((f) => f.id === intId(req.query.von)) ?? fail(404, 'Diese Achievements werden nicht mit dir geteilt.') : null;
+    const owner = friend ? await db.get('SELECT * FROM app.users WHERE id = ?', friend.id) : u;
     if (g.source === 'manual') return res.json({ state: 'none', items: [] });
     const row = await db.get('SELECT * FROM app.achievement_cache WHERE game_id = ?', g.id);
     let items = row && JSON.parse(row.items);
@@ -507,25 +510,27 @@ export function createApp({ db, sources, config }) {
     let unlocked = null; let progress = 'not_connected'; let problem = null;
 
     if (g.source === 'ra') {
-      const key = raKey(u);
+      // Der Fortschritt ist bei RetroAchievements öffentlich, deshalb genügt irgendein gültiger Schlüssel. Der eigene hat Vorrang.
+      const key = raKey(u) ?? raKey(owner);
       if (!key && !items) return res.json({ state: 'needs_ra_key', items: [] });
-      if (key && (stale || u.ra_user)) {
+      if (key && (stale || owner.ra_user)) {
         try {
-          const d = await cached(`ra:${u.id}:${g.id}:${u.ra_user}`, 5 * 60e3, () => sources.raGame(g.ext_id, key, u.ra_user));
+          const d = await cached(`ra:${owner.id}:${g.id}:${owner.ra_user}`, 5 * 60e3, () => sources.raGame(g.ext_id, key, owner.ra_user));
           items = d.achievements; await storeAchievements(g.id, items);
-          if (u.ra_user) { unlocked = d.unlocked; progress = 'ok'; }
-        } catch (e) { problem = e.message; if (u.ra_user) progress = 'failed'; console.error('RetroAchievements, Fortschritt:', e.status ?? '', e.message); }
+          if (owner.ra_user) { unlocked = d.unlocked; progress = 'ok'; }
+        } catch (e) { problem = e.message; if (owner.ra_user) progress = 'failed'; console.error('RetroAchievements, Fortschritt:', e.status ?? '', e.message); }
       }
     } else {
-      const key = vault.open(u.steam_key);
+      // Bei Freunden zählt nur, was ihr Steam-Profil öffentlich zeigt, nie ihr hinterlegter Schlüssel.
+      const key = vault.open(u.steam_key); const ownKey = friend ? null : key;
       if (stale) {
         try { items = await sources.steamAchievements(g.ext_id, key); await storeAchievements(g.id, items); }
         catch (e) { problem = e.message; }
       }
-      if (u.steam_id && items?.length) {
+      if (owner.steam_id && items?.length) {
         try {
-          unlocked = await cached(`st:${u.id}:${g.id}:${u.steam_id}:${!!key}`, 10 * 60e3,
-            () => (key ? sources.steamUnlocked(g.ext_id, key, u.steam_id) : sources.steamUnlockedPublic(g.ext_id, u.steam_id)));
+          unlocked = await cached(`st:${owner.id}:${g.id}:${owner.steam_id}:${!!ownKey}`, 10 * 60e3,
+            () => (ownKey ? sources.steamUnlocked(g.ext_id, ownKey, owner.steam_id) : sources.steamUnlockedPublic(g.ext_id, owner.steam_id)));
           progress = unlocked ? 'ok' : 'private';
         } catch (e) { problem = e.message; progress = 'failed'; console.error('Steam, Fortschritt:', e.status ?? '', e.message); }
       }
@@ -538,7 +543,7 @@ export function createApp({ db, sources, config }) {
     const byFriend = new Map();
     for (const m of marks) if (names.has(m.user_id)) byFriend.set(m.ach_id, [...(byFriend.get(m.ach_id) ?? []), names.get(m.user_id)]);
     res.json({
-      state: items.length ? 'ok' : 'none', progress, message: progress === 'failed' ? problem : undefined,
+      state: items.length ? 'ok' : 'none', progress, message: progress === 'failed' && !friend ? problem : undefined,
       items: items.map(({ missable, ...a }) => ({
         ...a, unlocked: unlocked ? unlocked.has(a.id) : null, unlockedAt: unlocked?.get(a.id) ?? null,
         missable: { official: !!missable, mine: mine.has(a.id), friends: byFriend.get(a.id) ?? [] },

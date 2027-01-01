@@ -14,7 +14,7 @@ const SORT: Record<string, [string, (a: Item, b: Item) => number]> = {
   bewertung: ['Beste Bewertung', (a, b) => (b.entry.rating ?? 0) - (a.entry.rating ?? 0)],
 };
 
-export function GameList({ items, tabs = TABS, base = true }: { items: Item[]; tabs?: Status[]; base?: boolean }) {
+export function GameList({ items, tabs = TABS, base = true, from }: { items: Item[]; tabs?: Status[]; base?: boolean; from?: string }) {
   const [params, setParams] = useSearchParams();
   const tab = tabs.find((t) => t === params.get('liste')) ?? tabs[0];
   const tag = params.get('tag') ?? ''; const q = params.get('q') ?? ''; const sort = SORT[params.get('sort') ?? ''] ? params.get('sort')! : 'neu';
@@ -30,7 +30,7 @@ export function GameList({ items, tabs = TABS, base = true }: { items: Item[]; t
       <select aria-label="Nach Tag filtern" value={tag} onChange={(e) => set('tag', e.target.value)}><option value="">Alle Tags</option>{tags.map((t) => <option key={t}>{t}</option>)}</select>
       <select aria-label="Sortieren" value={sort} onChange={(e) => set('sort', e.target.value)}>{Object.entries(SORT).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</select>
     </div>}
-    {shown.length ? <ul className="grid">{shown.map(({ game, entry }) => <GameTile key={game.id} game={game}>
+    {shown.length ? <ul className="grid">{shown.map(({ game, entry }) => <GameTile key={game.id} game={game} from={from}>
       <div className="tile-meta">{entry.rating ? <Stars value={entry.rating} /> : <span className="muted">{game.platform ?? entry.tags[0] ?? ''}</span>}</div>
     </GameTile>)}</ul>
       : inTab.length ? <Empty title="Kein Treffer"><button onClick={() => setParams({ liste: tab }, { replace: true })}>Filter zurücksetzen</button></Empty>

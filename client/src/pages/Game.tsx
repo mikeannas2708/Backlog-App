@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ExternalLink, Send, TriangleAlert, X } from 'lucide-react';
 import { api, day, decimal, STATUS, useLoad, type Achievement, type Entry, type Game, type Guide, type Person, type Status } from '../api';
 import { useApp } from '../main';
@@ -51,7 +51,7 @@ export function GamePage() {
 
     <section className="wide"><h2>Trailer</h2><Trailer game={game} entry={entry} edit={entry ? () => setDialog('edit') : undefined} /></section>
     <Guides guides={guides} entry={entry} patch={patch} />
-    {game.source !== 'manual' && <Achievements game={game} />}
+    {game.source !== 'manual' && <Achievements game={game} friends={friends.filter((f) => f.status !== 'wishlist')} />}
     {entry && <Notes key={entry.id} value={entry.notes} save={(notes) => patch({ notes })} />}
 
     {dialog === 'recommend' && <Recommend game={game} close={() => setDialog(null)} />}
@@ -104,10 +104,13 @@ function Guides({ guides, entry, patch }: { guides: Guide[]; entry: Entry | null
 
 type AchData = { state: 'ok' | 'none' | 'needs_ra_key' | 'unavailable'; progress?: 'ok' | 'not_connected' | 'private' | 'failed'; message?: string; items: Achievement[] };
 const isMiss = (a: Achievement) => a.missable.official || a.missable.mine || a.missable.friends.length > 0;
-function Achievements({ game }: { game: Game }) {
-  const { data, error, reload, setData } = useLoad<AchData>(`/games/${game.id}/achievements`);
+function Achievements({ game, friends }: { game: Game; friends: Person[] }) {
+  const [params, setParams] = useSearchParams();
+  const friend = friends.find((f) => String(f.id) === params.get('von'));
+  const show = (id?: number) => setParams(id ? { von: String(id) } : {}, { replace: true });
+  const { data, error, reload, setData } = useLoad<AchData>(`/games/${game.id}/achievements${friend ? `?von=${friend.id}` : ''}`);
   const { say } = useApp();
-  const [filter, setFilter] = useState<'all' | 'open' | 'miss'>('all'); const [reveal, setReveal] = useState<Set<string>>(new Set());
+  const [picked, setFilter] = useState<'all' | 'open' | 'miss'>('all'); const [reveal, setReveal] = useState<Set<string>>(new Set());
   const toggle = async (a: Achievement) => {
     const on = !a.missable.mine;
     const apply = (v: boolean) => setData((d) => ({ ...d, items: d.items.map((x) => (x.id === a.id ? { ...x, missable: { ...x.missable, mine: v } } : x)) }));
@@ -119,11 +122,15 @@ function Achievements({ game }: { game: Game }) {
     if (data.state === 'needs_ra_key') return <p>Hinterlege deinen <Link to="/einstellungen">RetroAchievements-Schlüssel</Link>, um die Achievements zu sehen.</p>;
     if (data.state === 'unavailable') return <ErrorNote text={data.message ?? 'Achievements sind gerade nicht abrufbar.'} retry={reload} />;
     if (data.state === 'none') return <p className="muted">Dieses Spiel hat keine Achievements.</p>;
+    const filter = picked === 'open' && data.progress !== 'ok' ? 'all' : picked;
     const got = data.items.filter((a) => a.unlocked).length; const miss = data.items.filter(isMiss);
     const list = data.items.filter((a) => (filter === 'miss' ? isMiss(a) : filter === 'open' ? !a.unlocked : true))
       .sort((a, b) => Number(isMiss(b) && !b.unlocked) - Number(isMiss(a) && !a.unlocked));
     return <>
       {data.progress === 'ok' ? <div className="progress"><progress max={data.items.length} value={got} aria-label="Fortschritt" /><span>{got} von {data.items.length} freigeschaltet</span></div>
+        : friend ? <p className="muted">{data.progress === 'failed' ? <>Der Fortschritt von {friend.username} ist gerade nicht abrufbar. <button className="link" onClick={reload}>Noch einmal versuchen</button></>
+          : data.progress === 'private' ? `Steam zeigt für ${friend.username} keinen Fortschritt. Entweder fehlt das Spiel in der Steam-Bibliothek, oder die Spieldetails sind privat.`
+            : `${friend.username} hat ${game.source === 'steam' ? 'Steam' : 'RetroAchievements'} noch nicht mit der App verbunden.`}</p>
         : <p className="muted">{data.progress === 'failed' ? <>Dein Fortschritt ist gerade nicht abrufbar. {data.message} {game.source === 'ra' && <><Link to="/einstellungen">Zum Konto</Link> oder </>}<button className="link" onClick={reload}>noch einmal versuchen</button></>
           : data.progress === 'private' ? <>Steam zeigt für dieses Spiel keinen Fortschritt. Entweder ist es nicht in deiner Steam-Bibliothek, oder deine Spieldetails sind privat. Das änderst du in deinen <a href="https://steamcommunity.com/my/edit/settings" target="_blank" rel="noreferrer">Steam-Datenschutzeinstellungen</a>.</>
           : game.source === 'steam' ? <><Link to="/einstellungen">Verbinde dein Steam-Konto</Link>, um deinen Fortschritt zu sehen.</>
@@ -133,7 +140,7 @@ function Achievements({ game }: { game: Game }) {
         {data.progress === 'ok' && <button aria-pressed={filter === 'open'} onClick={() => setFilter('open')}>Offen<span className="count">{data.items.length - got}</span></button>}
         <button aria-pressed={filter === 'miss'} onClick={() => setFilter('miss')}>Verpassbar<span className="count">{miss.length}</span></button></div>
       <ul className="achs">{list.map((a) => {
-        const secret = a.hidden && !a.unlocked && !reveal.has(a.id); const m = a.missable;
+        const secret = a.hidden && (!a.unlocked || !!friend) && !reveal.has(a.id); const m = a.missable;
         return <li key={a.id} className={`${isMiss(a) ? 'miss' : ''} ${a.unlocked === false ? 'locked' : ''}`}>
           {a.icon ? <img src={a.icon} alt="" width="48" height="48" loading="lazy" /> : <span className="ach-blank" />}
           <div className="grow"><strong>{a.title}</strong>
@@ -147,7 +154,9 @@ function Achievements({ game }: { game: Game }) {
       {list.length === 0 && <p className="muted">{filter === 'miss' ? 'Keine verpassbaren Achievements markiert.' : 'Alles freigeschaltet.'}</p>}
     </>;
   };
-  return <section className="wide"><h2>{game.source === 'ra' ? 'RetroAchievements' : 'Steam-Achievements'}</h2>{body()}</section>;
+  return <section className="wide"><h2>{game.source === 'ra' ? 'RetroAchievements' : 'Steam-Achievements'}</h2>
+    {friends.length > 0 && <div className="tabs" role="group" aria-label="Wessen Fortschritt"><button aria-pressed={!friend} onClick={() => show()}>Dein Fortschritt</button>{friends.map((f) => <button key={f.id} aria-pressed={f === friend} onClick={() => show(f.id)}>{f.username}</button>)}</div>}
+    {body()}</section>;
 }
 
 function Notes({ value, save }: { value: string; save: (v: string) => Promise<boolean> }) {

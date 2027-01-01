@@ -34,7 +34,7 @@ export function FriendsPage() {
       {!!d?.outgoing.length && <ul className="rows">{d.outgoing.map((p) => <li key={p.id}><span className="grow muted">Anfrage an {p.username} ist offen</span><button className="link" onClick={() => act(() => api('DELETE', `/friends/${p.id}`))}>Zurückziehen</button></li>)}</ul>}
     </section>
     <section><h2>Was deine Freunde sehen</h2><div className="checks">{([['backlog', 'Backlog und aktuelle Spiele'], ['done', 'Durchgespielte und abgebrochene Spiele mit Bewertung'], ['wishlist', 'Wishlist']] as const).map(([k, l]) =>
-      <label key={k}><input type="checkbox" checked={me.share[k]} onChange={(e) => share(k, e.target.checked)} />{l}</label>)}</div><p className="muted">Notizen bleiben immer privat.</p></section>
+      <label key={k}><input type="checkbox" checked={me.share[k]} onChange={(e) => share(k, e.target.checked)} />{l}</label>)}</div><p className="muted">Bei Spielen aus diesen Listen sehen sie auch deinen Achievement-Fortschritt. Notizen bleiben immer privat.</p></section>
   </div>;
 }
 
@@ -45,6 +45,6 @@ export function FriendPage() {
   const tabs: Status[] = [...(data.share.done ? ['done'] as const : []), ...(data.share.backlog ? ['playing', 'backlog'] as const : []), ...(data.share.wishlist ? ['wishlist'] as const : []), ...(data.share.done ? ['dropped'] as const : [])];
   const end = async () => { try { await api('DELETE', `/friends/${id}`); refresh(); go('/freunde'); } catch (e) { setAsk(false); say((e as Error).message); } };
   return <><div className="title-row"><h1>{data.username}</h1><button className="danger" onClick={() => setAsk(true)}>Freundschaft beenden</button></div>
-    {tabs.length ? <GameList items={data.items} tabs={tabs} base={false} /> : <Empty title="Hier wird gerade nichts geteilt" />}
+    {tabs.length ? <GameList items={data.items} tabs={tabs} base={false} from={id} /> : <Empty title="Hier wird gerade nichts geteilt" />}
     {ask && <Dialog title="Freundschaft beenden?" onClose={() => setAsk(false)}><p>Ihr seht danach die Listen des anderen nicht mehr.</p><div className="actions"><button className="danger solid" onClick={end}>Beenden</button><button onClick={() => setAsk(false)}>Abbrechen</button></div></Dialog>}</>;
 }

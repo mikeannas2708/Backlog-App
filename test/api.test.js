@@ -231,6 +231,25 @@ test('Patch Notes passen zur Version', async () => {
   assert.equal((await fs.readFile('CHANGELOG.md', 'utf8')).match(/^## (\S+) \(\d{4}-\d\d-\d\d\)$/m)?.[1], version);
 });
 
+test('Achievements von Freunden: nur aus geteilten Listen, ohne fremde Schlüssel bei Steam', async () => {
+  await db.run('DELETE FROM app.attempts');
+  const [a, b, x] = [await user(), await user(), await user()]; await befriend(a, b);
+  const steam = await add(b, { source: 'steam', extId: '620', status: 'done' });
+  const of = async (c, id, who) => (await c('GET', `/games/${id}/achievements?von=${who.id}`));
+  assert.equal((await of(a, steam, b)).body.progress, 'not_connected');
+  await b('PATCH', '/me', { steamKey: 'KEY', steamId: '76561197960287931' }); calls.length = 0;
+  const seen = (await of(a, steam, b)).body;
+  assert.equal(seen.progress, 'ok'); assert.deepEqual(seen.items.map((i) => i.unlocked), [true, false, false]);
+  assert.ok(!calls.some((u) => u.includes('KEY')));
+  assert.equal((await a('GET', `/games/${steam}/achievements`)).body.progress, 'not_connected');
+  assert.equal((await of(x, steam, b)).status, 404);
+  await b('PATCH', '/me', { raKey: 'k', raUser: 'ben' });
+  const ra = await add(b, { source: 'ra', extId: '319', status: 'playing' });
+  assert.deepEqual((await of(a, ra, b)).body.items.map((i) => i.unlocked), [true, false, false]);
+  await b('PATCH', '/me', { share: { backlog: false } });
+  assert.equal((await of(a, ra, b)).status, 404); assert.equal((await of(a, steam, b)).status, 200);
+});
+
 test('CSV-Titel zuordnen: genau, ähnlich, unbekannt', async () => {
   const c = await user();
   await add(c, { source: 'steam', extId: '620', status: 'done' });

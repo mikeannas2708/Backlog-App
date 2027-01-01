@@ -84,6 +84,6 @@ export const ErrorNote = ({ text, retry }: { text?: string | null; retry?: () =>
 export const Loading = ({ what = 'Lädt' }: { what?: string }) => <p className="loading" role="status">{what} …</p>;
 export const Empty = ({ title, children }: { title: string; children?: ReactNode }) => <div className="empty"><h2>{title}</h2>{children}</div>;
 
-export function GameTile({ game, children, overlay }: { game: Game; children?: ReactNode; overlay?: ReactNode }) {
-  return <li className="tile"><Link to={`/spiel/${game.id}`}><div className="tile-cover"><Cover game={game} />{overlay}</div><h3>{game.title}</h3></Link>{children}</li>;
+export function GameTile({ game, children, overlay, from }: { game: Game; from?: string; children?: ReactNode; overlay?: ReactNode }) {
+  return <li className="tile"><Link to={`/spiel/${game.id}${from ? `?von=${from}` : ''}`}><div className="tile-cover"><Cover game={game} />{overlay}</div><h3>{game.title}</h3></Link>{children}</li>;
 }

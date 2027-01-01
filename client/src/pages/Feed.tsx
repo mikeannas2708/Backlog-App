@@ -22,8 +22,8 @@ export function Feed({ data, error, reload }: { data?: FeedData; error?: string;
     {data.items.length ? <ul>{data.items.slice(0, all ? undefined : SHORT).map((e) => {
       const [before, after] = e.kind === 'rating' ? ['hat', 'bewertet'] : (e.kind === 'added' ? ADDED : MOVED)[e.status ?? 'backlog'];
       return <li key={e.id}>
-        {e.game && <Link to={`/spiel/${e.game.id}`} className="mini" tabIndex={-1} aria-hidden="true"><Cover game={e.game} /></Link>}
-        <div className="grow"><p><Link to={`/freunde/${e.user.id}`}>{e.user.username}</Link> {e.game ? <>{before} <Link to={`/spiel/${e.game.id}`}>{e.game.title}</Link> {after}</>
+        {e.game && <Link to={`/spiel/${e.game.id}?von=${e.user.id}`} className="mini" tabIndex={-1} aria-hidden="true"><Cover game={e.game} /></Link>}
+        <div className="grow"><p><Link to={`/freunde/${e.user.id}`}>{e.user.username}</Link> {e.game ? <>{before} <Link to={`/spiel/${e.game.id}?von=${e.user.id}`}>{e.game.title}</Link> {after}</>
           : <>hat {e.count === 1 ? 'ein Steam-Spiel' : `${e.count} Steam-Spiele`} importiert, Liste: <Link to={`/freunde/${e.user.id}?liste=${e.status}`}>{STATUS[e.status ?? 'backlog']}</Link></>}</p>
           {e.rating != null && <Stars value={e.rating} />}<small>{ago(e.createdAt)}</small></div>
       </li>;

@@ -2,6 +2,11 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.10.0 (2027-01-01)
+
+- Neu: Auf der Spielseite wechselst du zwischen deinem Achievement-Fortschritt und dem deiner Freunde.
+- Öffnest du ein Spiel aus der Liste eines Freundes, siehst du gleich dessen Achievements.
+
 ## 1.9.0 (2027-01-01)
 
 - Neu: Du kannst Steam-Spiele auch aus einer CSV-Datei importieren. Es reicht eine Spalte mit Steam-Nummern oder Spieltiteln.
