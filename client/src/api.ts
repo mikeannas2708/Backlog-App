@@ -23,7 +23,7 @@ export type Achievement = {
 };
 export type Me = {
   bio: string; id: number; email: string; username: string; steamId: string | null; hasSteamKey: boolean; raUser: string | null; hasRaKey: boolean; hasRecovery: boolean;
-  inviteCode: string | null; share: { backlog: boolean; done: boolean; wishlist: boolean }; badges: { recommendations: number; requests: number; deals: number };
+  inviteCode: string | null; share: { backlog: boolean; done: boolean; wishlist: boolean }; badges: { recommendations: number; requests: number };
 };
 export type Person = { id: number; username: string };
 

@@ -208,7 +208,6 @@ export function createApp({ db, sources, config }) {
   const badges = async (id) => ({
     recommendations: (await db.get("SELECT COUNT(*)::int n FROM app.recommendations WHERE to_id = ? AND state = 'new'", id)).n,
     requests: (await db.get('SELECT COUNT(*)::int n FROM app.friendships WHERE to_id = ? AND NOT accepted', id)).n,
-    deals: (await db.get("SELECT COUNT(*)::int n FROM app.entries e JOIN app.games g ON g.id = e.game_id WHERE e.user_id = ? AND e.status = 'wishlist' AND (g.price::jsonb->>'discount')::int > 0", id)).n,
   });
   api.get('/me', async (req, res) => {
     // Angebote sollen auch ohne Besuch der Wishlist auffallen. Steam darf den Start der App aber nicht aufhalten.

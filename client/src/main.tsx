@@ -54,7 +54,7 @@ function Shell({ news, closeNews, code, closeCode }: { news: boolean; closeNews:
       <NavLink to="/" className="brand"><Mark /><span>Backlog/<wbr />Spielesammlung</span></NavLink>
       <nav aria-label="Hauptmenü">
         <NavLink to="/" end><Library size={20} /><span>Bibliothek</span></NavLink>
-        <NavLink to="/wishlist"><Tag size={20} /><span>Wishlist</span>{badge(me.badges.deals, 'Angebote')}</NavLink>
+        <NavLink to="/wishlist"><Tag size={20} /><span>Wishlist</span></NavLink>
         <NavLink to="/hinzufuegen" className="nav-add"><Plus size={20} /><span>Hinzufügen</span></NavLink>
         <NavLink to="/freunde"><Users size={20} /><span>Freunde</span>{badge(social, 'Neuigkeiten')}</NavLink>
         <NavLink to="/profil"><User size={20} /><span>Profil</span></NavLink>

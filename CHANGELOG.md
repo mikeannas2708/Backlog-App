@@ -2,6 +2,11 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.21.0 (2027-01-01)
+
+- Neu: Auf der Wishlist gibt es oben einen Button, mit dem du direkt ein Spiel hinzufügst. Außerdem steht dort, wie viele Spiele du dir wünschst.
+- Geändert: Die Zahl am Reiter „Wishlist“ ist weg.
+
 ## 1.20.1 (2027-01-01)
 
 - Behoben: Die Achievements von Freunden fehlten auf ihrem Profil, wenn sie die App länger nicht geöffnet hatten. Jetzt lädt dein Besuch sie nach.

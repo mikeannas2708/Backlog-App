@@ -170,7 +170,6 @@ test('Wishlist: Angebote, gebündelte Preisabfrage, Ausfall von Steam', async ()
   const c = await user();
   const id = await add(c, { source: 'steam', extId: '1145360', status: 'wishlist' });
   await add(c, { source: 'steam', extId: '367520', status: 'wishlist' });
-  assert.equal((await c('GET', '/me')).body.badges.deals, 1);
   await db.run('UPDATE app.games SET price = NULL, price_at = 0');
   calls.length = 0;
   const w = (await c('GET', '/wishlist')).body;
