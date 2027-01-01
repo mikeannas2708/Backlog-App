@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type PointerEvent, type Re
 import { Link } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Heart, Pencil, Settings } from 'lucide-react';
 import { api, decimal, perfect, STATUS, useLoad, useProgressSync, type Item, type Me, type Status } from '../api';
-import { usePicture } from '../design';
+import { useBanner } from '../design';
 import { useApp } from '../main';
 import { Avatar, Dialog, Empty, ErrorNote, GameTile, Loading, Medal, Stars } from '../ui';
 import { GameList } from './Library';
@@ -57,63 +57,68 @@ export function Profile({ data, picture, from, actions }: { data: ProfileData; p
   </>;
 }
 
-const SIZE = 256;
-/** Ausschnitt wählen: Das Bild lässt sich verschieben und vergrößern. Was im Kreis zu sehen ist, wird gespeichert, ohne Aufnahmeort und andere Bilddaten. */
-function Crop({ picture, canvas }: { picture: ImageBitmap; canvas: RefObject<HTMLCanvasElement | null> }) {
+type Shape = { width: number; height: number; name: string };
+const FACE: Shape = { width: 256, height: 256, name: 'face' }; const BANNER: Shape = { width: 1600, height: 480, name: 'wide' };
+/** Ausschnitt wählen: Das Bild lässt sich verschieben und vergrößern. Gespeichert wird nur, was zu sehen ist, ohne Aufnahmeort und andere Bilddaten. */
+function Crop({ picture, canvas, shape }: { picture: ImageBitmap; canvas: RefObject<HTMLCanvasElement | null>; shape: Shape }) {
   const [zoom, setZoom] = useState(1); const [at, setAt] = useState({ x: 0.5, y: 0.5 }); const from = useRef<{ x: number; y: number } | null>(null);
-  const side = Math.min(picture.width, picture.height) / zoom;
-  const limit = (v: number, full: number) => Math.min(1 - side / full / 2, Math.max(side / full / 2, v));
-  const x = limit(at.x, picture.width); const y = limit(at.y, picture.height);
+  const wide = Math.min(picture.width, picture.height * shape.width / shape.height) / zoom; const high = wide * shape.height / shape.width;
+  const limit = (v: number, part: number, full: number) => Math.min(1 - part / full / 2, Math.max(part / full / 2, v));
+  const x = limit(at.x, wide, picture.width); const y = limit(at.y, high, picture.height);
   useEffect(() => {
     const c = canvas.current!.getContext('2d')!;
-    c.imageSmoothingQuality = 'high'; c.fillStyle = '#fff'; c.fillRect(0, 0, SIZE, SIZE);
-    c.drawImage(picture, x * picture.width - side / 2, y * picture.height - side / 2, side, side, 0, 0, SIZE, SIZE);
-  }, [picture, canvas, x, y, side]);
-  const shift = (dx: number, dy: number) => setAt({ x: limit(x - dx * side / picture.width, picture.width), y: limit(y - dy * side / picture.height, picture.height) });
+    c.imageSmoothingQuality = 'high'; c.fillStyle = '#fff'; c.fillRect(0, 0, shape.width, shape.height);
+    c.drawImage(picture, x * picture.width - wide / 2, y * picture.height - high / 2, wide, high, 0, 0, shape.width, shape.height);
+  }, [picture, canvas, shape, x, y, wide, high]);
+  const shift = (dx: number, dy: number) => setAt({ x: limit(x - dx * wide / picture.width, wide, picture.width), y: limit(y - dy * high / picture.height, high, picture.height) });
   const drag = (e: PointerEvent<HTMLCanvasElement>) => {
     if (!from.current) return;
-    const w = e.currentTarget.clientWidth; shift((e.clientX - from.current.x) / w, (e.clientY - from.current.y) / w); from.current = { x: e.clientX, y: e.clientY };
+    const { clientWidth: w, clientHeight: h } = e.currentTarget; shift((e.clientX - from.current.x) / w, (e.clientY - from.current.y) / h); from.current = { x: e.clientX, y: e.clientY };
   };
   const step: Record<string, [number, number]> = { ArrowLeft: [0.05, 0], ArrowRight: [-0.05, 0], ArrowUp: [0, 0.05], ArrowDown: [0, -0.05] };
-  return <div className="crop"><canvas ref={canvas} width={SIZE} height={SIZE} tabIndex={0} role="img" aria-label="Bildausschnitt, mit den Pfeiltasten verschieben"
+  return <div className="crop"><canvas ref={canvas} className={shape.name} width={shape.width} height={shape.height} tabIndex={0} role="img" aria-label="Bildausschnitt, mit den Pfeiltasten verschieben"
     onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); from.current = { x: e.clientX, y: e.clientY }; }} onPointerMove={drag} onPointerUp={() => { from.current = null; }} onPointerCancel={() => { from.current = null; }}
     onKeyDown={(e) => { const s = step[e.key]; if (s) { e.preventDefault(); shift(...s); } }} />
     <label>Vergrößern<input type="range" min={1} max={4} step={0.01} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} /></label><small>Ziehe das Bild, um den Ausschnitt zu verschieben.</small></div>;
 }
 
-function EditProfile({ data, close, saved }: { data: ProfileData; close: () => void; saved: () => Promise<void> }) {
-  const [problem, setProblem] = useState<string | null>(null); const [busy, setBusy] = useState(false);
-  const [picture, setPicture] = useState<ImageBitmap | null>(null); const [removed, setRemoved] = useState(false); const canvas = useRef<HTMLCanvasElement>(null);
+/** Ein Bild auswählen, zuschneiden oder entfernen. Gespeichert wird erst mit dem ganzen Formular. */
+function usePicture(path: string, shape: Shape, saved: boolean) {
+  const [problem, setProblem] = useState<string | null>(null); const [picture, setPicture] = useState<ImageBitmap | null>(null); const [removed, setRemoved] = useState(false); const canvas = useRef<HTMLCanvasElement>(null);
   const choose = async (file?: File) => {
     if (!file) return;
     setProblem(null);
     if (file.size > 25e6) return setProblem('Das Bild ist zu groß. Erlaubt sind höchstens 25 MB.');
     try { setPicture(await createImageBitmap(file)); setRemoved(false); } catch { setProblem('Dieses Bild lässt sich nicht öffnen. Nimm eine JPG-, PNG- oder WebP-Datei.'); }
   };
+  const save = async () => { if (picture) await api('PUT', path, { image: canvas.current!.toDataURL('image/jpeg', 0.85) }); else if (removed) await api('DELETE', path); };
+  const field = (title: string, now: ReactNode) => <div className="stack"><span className="label">{title}</span>
+    {picture ? <Crop key={`${picture.width}x${picture.height}`} picture={picture} canvas={canvas} shape={shape} /> : now}
+    <div className="actions"><label className="button file"><input type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; choose(f); }} />{picture || (saved && !removed) ? 'Anderes Bild wählen' : 'Bild auswählen'}</label>
+      {picture ? <button type="button" onClick={() => setPicture(null)}>Verwerfen</button> : saved && !removed && <button type="button" className="danger" onClick={() => setRemoved(true)}>Bild entfernen</button>}</div><ErrorNote text={problem} /></div>;
+  return { removed, save, field };
+}
+
+function EditProfile({ data, banner, close, saved }: { data: ProfileData; banner: string | null; close: () => void; saved: () => Promise<void> }) {
+  const [problem, setProblem] = useState<string | null>(null); const [busy, setBusy] = useState(false);
+  const face = usePicture('/me/avatar', FACE, !!data.avatar); const wide = usePicture('/me/background', BANNER, !!data.background);
   const save = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault(); const bio = String(new FormData(e.currentTarget).get('bio')); setBusy(true); setProblem(null);
-    try {
-      if (picture) await api('PUT', '/me/avatar', { image: canvas.current!.toDataURL('image/jpeg', 0.85) });
-      else if (removed) await api('DELETE', '/me/avatar');
-      await api('PATCH', '/me', { bio }); await saved();
-    } catch (x) { setProblem((x as Error).message); setBusy(false); }
+    try { await face.save(); await wide.save(); await api('PATCH', '/me', { bio }); await saved(); } catch (x) { setProblem((x as Error).message); setBusy(false); }
   };
-  const image = removed ? null : data.avatar;
   return <Dialog title="Profil bearbeiten" onClose={close}><form className="stack" onSubmit={save}>
-    <div className="stack"><span className="label">Profilbild</span>
-      {picture ? <Crop key={`${picture.width}x${picture.height}`} picture={picture} canvas={canvas} /> : <Avatar name={data.username} image={image} />}
-      <div className="actions"><label className="button file"><input type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; choose(f); }} />{picture || image ? 'Anderes Bild wählen' : 'Bild auswählen'}</label>
-        {picture ? <button type="button" onClick={() => setPicture(null)}>Verwerfen</button> : image && <button type="button" className="danger" onClick={() => setRemoved(true)}>Bild entfernen</button>}</div></div>
-    <label>Über dich<textarea name="bio" rows={3} maxLength={300} defaultValue={data.bio} placeholder="Zum Beispiel, was du am liebsten spielst" /><small>Höchstens 300 Zeichen. Bild und Text sehen nur deine Freunde.</small></label>
+    {face.field('Profilbild', <Avatar name={data.username} image={face.removed ? null : data.avatar} />)}
+    {wide.field('Banner', banner && !wide.removed ? <img className="banner-now" src={banner} alt="Dein Banner" /> : <small>Ein breites Bild hinter deinem Namen.</small>)}
+    <label>Über dich<textarea name="bio" rows={3} maxLength={300} defaultValue={data.bio} placeholder="Zum Beispiel, was du am liebsten spielst" /><small>Höchstens 300 Zeichen. Bilder und Text sehen nur deine Freunde.</small></label>
     <ErrorNote text={problem} /><button className="primary" disabled={busy}>Speichern</button></form></Dialog>;
 }
 
 export function ProfilePage() {
-  const { refresh, say } = useApp(); const [edit, setEdit] = useState(false); const own = usePicture();
-  const { data, error, reload, setData } = useLoad<ProfileData>('/profile');
+  const { refresh, say } = useApp(); const [edit, setEdit] = useState(false);
+  const { data, error, reload, setData } = useLoad<ProfileData>('/profile'); const banner = useBanner('/me', data?.background ?? null);
   useProgressSync(!!data, (renew) => setData((d) => ({ ...d, items: d.items.map(renew) })));
   if (!data) return error ? <ErrorNote text={error} retry={reload} /> : <Loading />;
-  return <><Profile data={data} picture={own?.image} actions={<><button onClick={() => setEdit(true)}><Pencil size={16} />Profil bearbeiten</button><Link className="button account-button" to="/einstellungen"><Settings size={16} />Konto</Link></>} />
+  return <><Profile data={data} picture={banner} actions={<><button onClick={() => setEdit(true)}><Pencil size={16} />Profil bearbeiten</button><Link className="button account-button" to="/einstellungen"><Settings size={16} />Konto</Link></>} />
     <p className="muted">So sehen Freunde dein Profil. Welche Listen du teilst, stellst du unter <Link to="/freunde">Freunde</Link> ein.</p>
-    {edit && <EditProfile data={data} close={() => setEdit(false)} saved={async () => { await reload(); refresh(); setEdit(false); say('Gespeichert'); }} />}</>;
+    {edit && <EditProfile data={data} banner={banner} close={() => setEdit(false)} saved={async () => { await reload(); refresh(); setEdit(false); say('Gespeichert'); }} />}</>;
 }

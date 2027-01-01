@@ -2,6 +2,11 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.38.0 (2027-01-01)
+
+- Dein eigenes Bild gilt jetzt nur noch für den Banner auf deinem Profil, nicht mehr für den ganzen Bildschirm. Ein schon hochgeladenes Bild ist automatisch dein Banner.
+- Den Banner stellst du unter „Profil bearbeiten“ ein. Dort wählst du auch den Ausschnitt.
+
 ## 1.37.0 (2027-01-01)
 
 - Auf Profilen steht das Hintergrundbild jetzt im Feld mit Name und Profilbild. Der Rest der Seite behält dein eigenes Design.

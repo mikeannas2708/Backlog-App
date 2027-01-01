@@ -17,7 +17,7 @@ import { SettingsPage } from './pages/Settings';
 import { finishSteam } from './steam';
 import { NewsPage } from './pages/News';
 import { current, hasNews, markSeen } from './changelog';
-import { applyDesign, applyPicture, Scene, syncPicture } from './design';
+import { applyDesign, Scene } from './design';
 import { Dialog, ErrorNote, Loading } from './ui';
 
 type Ctx = { me: Me; refresh: () => Promise<void>; signOut: () => void; showCode: (code: string) => void; say: (text: string) => void };
@@ -45,7 +45,6 @@ function Shell({ news, closeNews, code, closeCode }: { news: boolean; closeNews:
   const { pathname } = useLocation();
   // Das Design gehört zum Konto und gilt auf jedem Gerät.
   useEffect(() => { applyDesign(me.design ?? 'auto'); }, [me.id]);
-  useEffect(() => { syncPicture(me.background).catch(() => { /* Beim nächsten Öffnen klappt es wieder. */ }); }, [me.id, me.background]);
   useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
   useEffect(() => { if (me.hasRaKey) prepare(); }, [me.hasRaKey]);
   const hintKey = `notfallcode-hinweis-zu-${me.id}`;
@@ -94,7 +93,6 @@ function App() {
   const [news, setNews] = useState(hasNews);
   const seen = useCallback(() => setNews(false), []);
   const [code, setCode] = useState<string | null>(null);
-  useEffect(() => { if (me === null) applyPicture(null); }, [me]); // Nach dem Abmelden bleibt kein privates Bild auf dem Gerät.
   const signOut = () => { session.clear(); setMe(null); setCode(null); };
 
   let view;

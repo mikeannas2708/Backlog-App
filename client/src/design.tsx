@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { api, session } from './api';
+import { api } from './api';
 
 export const DESIGNS = [
   ['auto', 'Automatisch', 'Hell oder dunkel, wie dein Gerät'], ['hell', 'Hell', 'Das gewohnte Aussehen'], ['dunkel', 'Dunkel', 'Ruhig für den Abend'],
@@ -16,47 +16,17 @@ export function applyDesign(id: string) {
 }
 export const useDesign = () => useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => now);
 
-// Das eigene Hintergrundbild. Der Browser behält eine Kopie, damit es beim Öffnen sofort da ist.
-const PICTURE = 'hintergrund'; type Picture = { version: string; image: string } | null;
-const read = (): Picture => { try { return JSON.parse(localStorage.getItem(PICTURE) ?? 'null'); } catch { return null; } };
-let picture = session.get() ? read() : null;
-const mark = () => document.documentElement.toggleAttribute('data-bild', !!picture);
-export function applyPicture(next: Picture) {
-  picture = next; mark();
-  try { if (next) localStorage.setItem(PICTURE, JSON.stringify(next)); else localStorage.removeItem(PICTURE); } catch { /* dann lädt es beim nächsten Öffnen neu */ }
-  listeners.forEach((l) => l());
-}
-mark();
-/** Gleicht das Bild mit dem Konto ab und lädt es nur, wenn sich dort etwas geändert hat. */
-export async function syncPicture(version: string | null) {
-  if (version === (picture?.version ?? null)) return;
-  if (!version) return applyPicture(null);
-  const { image } = await api<{ image: string | null }>('GET', '/me/background'); applyPicture(image ? { version, image } : null);
-}
-export const usePicture = () => useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => picture);
-/** Das Bild eines Freundes für den Kopf seines Profils. */
-export function useFriendPicture(id: string, version: string | null) {
+// Bis 1.37.0 lag hier eine Kopie des ganzseitigen Hintergrundbilds.
+try { localStorage.removeItem('hintergrund'); } catch { /* nichts zu tun */ }
+/** Das Bannerbild eines Profils, des eigenen (/me) oder eines Freundes (/friends/…). Die Kennung wechselt mit jedem neuen Bild. */
+export function useBanner(owner: string, version: string | null) {
   const [image, setImage] = useState<string | null>(null);
   useEffect(() => {
-    setImage(null); if (!version) return;
-    let open = true; api<{ image: string | null }>('GET', `/friends/${id}/background`).then((d) => { if (open) setImage(d.image); }).catch(() => { /* Das Profil funktioniert auch ohne Bild. */ });
+    if (!version) return setImage(null);
+    let open = true; api<{ image: string | null }>('GET', `${owner}/background`).then((d) => { if (open) setImage(d.image); }).catch(() => { /* Das Profil funktioniert auch ohne Bild. */ });
     return () => { open = false; };
-  }, [id, version]);
+  }, [owner, version]);
   return image;
 }
-const LONG = 1920; const LIMIT = 900000;
-/** Verkleinert das gewählte Bild im Browser. Aufnahmeort und andere Bilddaten fallen dabei weg. */
-export async function shrink(file: File) {
-  const source = await createImageBitmap(file); const f = Math.min(1, LONG / Math.max(source.width, source.height));
-  const canvas = document.createElement('canvas'); canvas.width = Math.max(1, Math.round(source.width * f)); canvas.height = Math.max(1, Math.round(source.height * f));
-  const c = canvas.getContext('2d')!; c.imageSmoothingQuality = 'high'; c.fillStyle = '#1f1e27'; c.fillRect(0, 0, canvas.width, canvas.height); c.drawImage(source, 0, 0, canvas.width, canvas.height);
-  let image = ''; for (const quality of [0.86, 0.75, 0.62, 0.48, 0.3]) { image = canvas.toDataURL('image/jpeg', quality); if (image.length <= LIMIT) break; }
-  return image;
-}
-
-/** Der Hintergrund hinter dem ganzen Inhalt: das eigene Bild oder die Szene des Neon-Designs. */
-export function Scene() {
-  const design = useDesign(); const own = usePicture();
-  if (own) return <div className="scene" aria-hidden="true"><img className="own-picture" src={own.image} alt="" /></div>;
-  return design === 'neon' ? <div className="scene" aria-hidden="true"><i className="neon-sky" /><i className="neon-sun" /><i className="neon-floor" /><i className="neon-horizon" /></div> : null;
-}
+/** Der Hintergrund des Neon-Designs, hinter dem ganzen Inhalt. */
+export const Scene = () => useDesign() === 'neon' ? <div className="scene" aria-hidden="true"><i className="neon-sky" /><i className="neon-sun" /><i className="neon-floor" /><i className="neon-horizon" /></div> : null;

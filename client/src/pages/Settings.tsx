@@ -2,7 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, Gamepad2, KeyRound, LifeBuoy, Palette, Trash2, Trophy } from 'lucide-react';
 import { api } from '../api';
-import { applyDesign, applyPicture, DESIGNS, shrink, useDesign, usePicture } from '../design';
+import { applyDesign, DESIGNS, useDesign } from '../design';
 import { useApp } from '../main';
 import { startSteam } from '../steam';
 import { Dialog, ErrorNote, Section } from '../ui';
@@ -24,25 +24,7 @@ function Designs() {
   const pick = async (id: string) => { const before = chosen; applyDesign(id); try { await api('PATCH', '/me', { design: id === 'auto' ? null : id }); } catch (e) { applyDesign(before); say((e as Error).message); } };
   return <Section title="Design" icon={Palette}><p className="muted">Gilt für dein Konto, auf jedem Gerät.</p>
     <div className="designs">{DESIGNS.map(([id, name, text]) => <button key={id} aria-pressed={id === chosen} onClick={() => pick(id)}>
-      {id === 'auto' ? <span className="mini-both"><Mini id="hell" /><Mini id="dunkel" /></span> : <Mini id={id} />}<strong>{id === chosen && <Check size={16} />}{name}</strong><small>{text}</small></button>)}</div><OwnPicture /></Section>;
-}
-function OwnPicture() {
-  const { refresh, say } = useApp(); const own = usePicture(); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
-  const choose = async (file?: File) => {
-    if (!file) return;
-    setError(null);
-    if (file.size > 25e6) return setError('Das Bild ist zu groß. Erlaubt sind höchstens 25 MB.');
-    setBusy(true);
-    try {
-      const image = await shrink(file).catch(() => { throw new Error('Dieses Bild lässt sich nicht öffnen. Nimm eine JPG-, PNG- oder WebP-Datei.'); });
-      const { background } = await api<{ background: string }>('PUT', '/me/background', { image }); applyPicture({ version: background, image }); await refresh(); say('Hintergrundbild gespeichert');
-    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
-  };
-  const remove = async () => { setBusy(true); setError(null); try { await api('DELETE', '/me/background'); applyPicture(null); await refresh(); say('Hintergrundbild entfernt'); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } };
-  return <div className="own"><h3>Eigenes Hintergrundbild</h3><p className="muted">Liegt hinter jedem Design, das du oben wählst. Auf deinem Profil steht es im Feld mit deinem Namen, dort sehen es auch deine Freunde. Am besten passt ein Bild im Querformat.</p>
-    {own && <img src={own.image} alt="Dein Hintergrundbild" />}
-    <div className="actions"><label className="button file" aria-disabled={busy}><input type="file" accept="image/*" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; choose(f); }} />{busy ? 'Einen Moment …' : own ? 'Anderes Bild wählen' : 'Bild auswählen'}</label>
-      {own && <button className="danger" disabled={busy} onClick={remove}>Bild entfernen</button>}</div><ErrorNote text={error} /></div>;
+      {id === 'auto' ? <span className="mini-both"><Mini id="hell" /><Mini id="dunkel" /></span> : <Mini id={id} />}<strong>{id === chosen && <Check size={16} />}{name}</strong><small>{text}</small></button>)}</div></Section>;
 }
 
 export function SettingsPage() {
