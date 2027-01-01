@@ -2,6 +2,11 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.19.0 (2027-01-01)
+
+- Neu: Beim Hinzufügen gibt es nur noch eine Suche. Sie durchsucht Steam, RetroAchievements und die Spieledatenbank gleichzeitig und zeigt jedes Spiel einmal, mit allen Plattformen zur Auswahl.
+- Neu: Auch Spiele für Xbox, ältere PlayStation- und Nintendo-Konsolen, Sega und weitere Plattformen lassen sich so finden.
+
 ## 1.18.0 (2027-01-01)
 
 - Neu: Ist ein Spiel auf mehreren Plattformen erschienen, wählst du deine beim Hinzufügen aus. Auf der Spielseite kannst du sie später noch ändern.

@@ -16,13 +16,13 @@ export type Entry = {
   notes: string; guides: Guide[]; trailerUrl: string | null; trailerId: string | null; description: string | null;
 };
 export type Item = { game: Game; entry: Entry };
-export type SearchHit = { source: 'steam' | 'ra' | 'igdb'; extId: string; title: string; cover: string | null; platform: string; platforms?: Platform[] };
+export type SearchHit = { title: string; cover: string | null; year: number | null; options: { source: 'steam' | 'ra' | 'igdb'; extId: string; name: string }[] };
 export type Achievement = {
   id: string; title: string; desc: string; icon: string | null; hidden: boolean; percent: number | null; points?: number;
   unlocked: boolean | null; unlockedAt: number | null; missable: { official: boolean; mine: boolean; friends: string[] };
 };
 export type Me = {
-  consoleSearch: boolean; bio: string; id: number; email: string; username: string; steamId: string | null; hasSteamKey: boolean; raUser: string | null; hasRaKey: boolean; hasRecovery: boolean;
+  bio: string; id: number; email: string; username: string; steamId: string | null; hasSteamKey: boolean; raUser: string | null; hasRaKey: boolean; hasRecovery: boolean;
   inviteCode: string | null; share: { backlog: boolean; done: boolean; wishlist: boolean }; badges: { recommendations: number; requests: number; deals: number };
 };
 export type Person = { id: number; username: string };

@@ -14,19 +14,25 @@ const decode = (s = '') => s.replace(/<[^>]+>/g, ' ')
   .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 const https = (u) => (typeof u === 'string' ? u.replace(/^http:/, 'https:') : null);
 const noRaUser = (user) => `RetroAchievements kennt den Nutzernamen „${user}“ nicht. Prüfe die Schreibweise im Konto.`;
-const norm = (s) => s.replace(/[™®©]/g, '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, ' ').trim();
+export const norm = (s) => s.replace(/[™®©]/g, '').toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, ' ').trim();
+/** RetroAchievements schreibt „Legend of Zelda, The“ und hängt Zusätze und Zweittitel an. */
+export const plainTitle = (s) => s.replace(/~[^~]*~/g, '').replace(/\[[^\]]*\]/g, '').split('|')[0].trim().replace(/^(.+?), (The|A|An)\b/, '$2 $1');
 
 /** Steams Schlagwort-Nummern für die Genres, benannt wie im deutschen Shop. */
 const GENRE_TAGS = new Map(Object.entries({
   19: 'Action', 21: 'Abenteuer', 122: 'Rollenspiel', 9: 'Strategie', 599: 'Simulationen', 492: 'Indie', 597: 'Gelegenheitsspiele', 699: 'Rennspiele', 701: 'Sport', 128: 'MMO',
 }));
 
-/** IGDB nennt Plattformen nur als Nummern. Gesucht wird immer in einer Familie. */
-export const PLATFORMS = new Map([[167, 'PlayStation 5'], [48, 'PlayStation 4'], [9, 'PlayStation 3'], [46, 'PlayStation Vita'], [508, 'Nintendo Switch 2'], [130, 'Nintendo Switch'],
-  [169, 'Xbox Series X|S'], [49, 'Xbox One'], [12, 'Xbox 360'], [6, 'PC']]);
-export const FAMILIES = { ps: [167, 48, 9, 46], switch: [508, 130] };
+/** IGDB nennt Plattformen nur als Nummern. Die Reihenfolge ist die der Auswahl. */
+export const PLATFORMS = new Map([
+  [167, 'PlayStation 5'], [48, 'PlayStation 4'], [508, 'Nintendo Switch 2'], [130, 'Nintendo Switch'], [169, 'Xbox Series X|S'], [49, 'Xbox One'], [6, 'PC'],
+  [9, 'PlayStation 3'], [46, 'PlayStation Vita'], [12, 'Xbox 360'], [41, 'Wii U'], [37, 'Nintendo 3DS'], [5, 'Wii'], [20, 'Nintendo DS'], [8, 'PlayStation 2'], [38, 'PlayStation Portable'], [11, 'Xbox'], [21, 'GameCube'],
+  [7, 'PlayStation'], [4, 'Nintendo 64'], [19, 'Super Nintendo'], [58, 'Super Famicom'], [18, 'NES'], [99, 'Famicom'], [24, 'Game Boy Advance'], [22, 'Game Boy Color'], [33, 'Game Boy'], [87, 'Virtual Boy'],
+  [29, 'Mega Drive'], [64, 'Master System'], [35, 'Game Gear'], [78, 'Mega-CD'], [30, 'Sega 32X'], [32, 'Sega Saturn'], [23, 'Dreamcast'], [86, 'PC Engine'], [59, 'Atari 2600'], [52, 'Arcade'],
+  [14, 'Mac'], [13, 'MS-DOS'], [15, 'Commodore 64'], [16, 'Amiga'], [39, 'iOS'], [34, 'Android'],
+]);
 /** Konsolen von RetroAchievements und ihre Nummern bei IGDB. Fehlt eine, sucht die App über alle Plattformen. */
-const RETRO = {
+export const RETRO = {
   'Genesis/Mega Drive': [29], 'Nintendo 64': [4], 'SNES/Super Famicom': [19, 58], 'NES/Famicom': [18, 99], 'Game Boy': [33], 'Game Boy Color': [22], 'Game Boy Advance': [24], 'Nintendo DS': [20],
   GameCube: [21], Wii: [5], PlayStation: [7], 'PlayStation 2': [8], 'PlayStation Portable': [38], 'Master System': [64], 'Game Gear': [35], 'Sega CD': [78], '32X': [30], Saturn: [32], Dreamcast: [23], Arcade: [52], 'PC Engine/TurboGrafx-16': [86], 'Virtual Boy': [87],
 };
@@ -84,20 +90,22 @@ export function makeSources({ igdb, fetch = globalThis.fetch, cc = 'de', lang = 
   return {
     hasIgdb: !!igdb,
 
-    /** Jedes Spiel einmal, mit allen Plattformen zur Auswahl. Vorgeschlagen wird die neueste der gesuchten Familie. */
-    async igdbSearch(term, family) {
-      const ids = FAMILIES[family]; const clean = term.replace(/["\\;]/g, ' ').trim();
-      if (!clean) return [];
-      const d = await askIgdb(`search "${clean}"; fields name,cover.image_id,platforms,game_type; where platforms = (${ids}) & version_parent = null; limit 50;`);
-      return d.filter((g) => GAME_TYPES.includes(g.game_type ?? 0)).map((g) => {
-        const p = ids.find((x) => g.platforms.includes(x));
-        return { source: 'igdb', extId: `${g.id}-${p}`, title: g.name, cover: igdbImage(g.cover, 'cover_small'), platform: PLATFORMS.get(p), platforms: platformList(g.platforms) };
-      }).slice(0, 40);
+    /** Bekannte Spiele, deren Name den Suchbegriff enthält, und dazu die Treffer der unscharfen Suche. */
+    async igdbSearch(term) {
+      const clean = term.replace(/["\\;*]/g, ' ').replace(/\s+/g, ' ').trim(); if (!clean) return [];
+      const ask = (head, where, tail) => askIgdb(`${head}fields name,alternative_names.name,cover.image_id,platforms,game_type,first_release_date,total_rating_count,external_games.uid,external_games.external_game_source; where platforms = (${[...PLATFORMS.keys()]}) & version_parent = null${where}; ${tail}limit 40;`);
+      const lists = await Promise.all([ask('', ` & name ~ *"${clean}"* & total_rating_count > 0`, 'sort total_rating_count desc; '), ask(`search "${clean}"; `, '', '')]);
+      const all = new Map(lists.flat().map((g) => [g.id, g]));
+      return [...all.values()].filter((g) => GAME_TYPES.includes(g.game_type ?? 0) && !/\b(season|expansion) pass\b/i.test(g.name)).map((g) => ({
+        id: g.id, title: g.name, names: [g.name, ...(g.alternative_names ?? []).map((a) => a.name ?? '')].map(norm), cover: igdbImage(g.cover, 'cover_small'), platforms: platformList(g.platforms),
+        year: g.first_release_date ? new Date(g.first_release_date * 1000).getUTCFullYear() : null, known: g.total_rating_count ?? 0,
+        steam: (g.external_games ?? []).filter((x) => x.external_game_source === 1).map((x) => String(x.uid)),
+      }));
     },
 
     /** Ein Hochkant-Cover zu einem Titel. Nur bei gleichem Namen, sonst lieber keins als ein falsches. */
     async portrait(title, platform) {
-      const clean = title.replace(/~[^~]*~/g, '').replace(/\[[^\]]*\]/g, '').split('|')[0].trim().replace(/^(.+?), (The|A|An)\b/, '$2 $1');
+      const clean = plainTitle(title);
       const want = norm(clean); const ids = RETRO[platform];
       const find = async (where) => {
         const d = await askIgdb(`search "${clean.replace(/["\\;]/g, ' ')}"; fields name,alternative_names.name,first_release_date,cover.image_id,cover.width,cover.height; where cover != null${where}; limit 50;`);

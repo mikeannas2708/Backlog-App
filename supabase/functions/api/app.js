@@ -3,7 +3,8 @@ import crypto from 'node:crypto';
 import express from 'express';
 import { checkPassword, hashPassword, hashRecoveryCode, makeLimiter, makeSessions, makeVault, newRecoveryCode } from './auth.js';
 import { guideLinks } from './guides.js';
-import { FAMILIES, platformList, SourceError } from './sources.js';
+import { mergeHits } from './search.js';
+import { norm, platformList, SourceError } from './sources.js';
 
 const HOUR = 3600e3;
 const STATUSES = ['backlog', 'playing', 'done', 'dropped', 'wishlist'];
@@ -88,7 +89,6 @@ export function createApp({ db, sources, config }) {
 
   // ---------- Konto ----------
   const publicUser = (u) => ({
-    consoleSearch: !!sources.hasIgdb,
     id: u.id, email: u.email, username: u.username, steamId: u.steam_id, hasSteamKey: !!u.steam_key,
     bio: u.bio, raUser: u.ra_user, hasRaKey: !!u.ra_key, hasRecovery: !!u.recovery_hash,
     share: { backlog: !!u.share_backlog, done: !!u.share_done, wishlist: !!u.share_wishlist },
@@ -384,27 +384,40 @@ export function createApp({ db, sources, config }) {
   }
 
   const searchSteam = (term) => cached(`s:${term.toLowerCase()}`, HOUR, () => sources.steamSearch(term));
-  api.get('/search/steam', async (req, res) => {
-    const term = str(req.query.q, 100, 'Der Suchbegriff');
-    res.json(term.length < 2 ? [] : await searchSteam(term));
+  /** RetroAchievements hat keine Suche über alle Konsolen. Die Spielelisten liegen deshalb in der eigenen Datenbank. */
+  const searchRa = (term) => {
+    const words = norm(term).split(' ').filter(Boolean).slice(0, 8);
+    return words.length ? db.all(`SELECT g.id, g.title, g.icon, c.name AS console FROM app.ra_games g JOIN app.ra_consoles c ON c.id = g.console_id WHERE ${words.map(() => 'g.words LIKE ?').join(' AND ')} ORDER BY length(g.title), g.id LIMIT 40`, ...words.map((w) => `%${w}%`)) : [];
+  };
+  api.get('/search', async (req, res) => {
+    const term = str(req.query.q, 100, 'Der Suchbegriff'); if (term.length < 2) return res.json({ hits: [], missing: [] });
+    const ask = {
+      steam: searchSteam(term), ra: req.user.ra_key ? searchRa(term) : [],
+      igdb: sources.hasIgdb ? cached(`i:${term.toLowerCase()}`, HOUR, () => sources.igdbSearch(term)) : [],
+    };
+    const names = { steam: 'Steam', ra: 'RetroAchievements', igdb: 'Die Spieledatenbank' }; const found = {}; const missing = [];
+    await Promise.all(Object.entries(ask).map(async ([k, p]) => {
+      try { found[k] = await p; } catch (e) { missing.push(names[k]); console.error('Suche:', k, e.message); }
+    }));
+    res.json({ hits: mergeHits(term, found), missing });
   });
-  api.get('/search/igdb', async (req, res) => {
-    const term = str(req.query.q, 100, 'Der Suchbegriff'); const family = String(req.query.family ?? '');
-    if (!Object.hasOwn(FAMILIES, family)) fail(400, 'Bitte wähle eine Konsole.');
-    res.json(term.length < 2 ? [] : await cached(`i:${family}:${term.toLowerCase()}`, HOUR, () => sources.igdbSearch(term, family)));
-  });
-  const needRaKey = (u) => raKey(u) ?? fail(400, 'Hinterlege zuerst deinen RetroAchievements-Schlüssel in den Einstellungen.');
-  api.get('/search/ra/consoles', async (req, res) => {
-    const key = needRaKey(req.user);
-    res.json(await cached('ra:consoles', 24 * HOUR, () => sources.raConsoles(key)));
-  });
-  api.get('/search/ra', async (req, res) => {
-    const key = needRaKey(req.user);
-    const consoleId = String(req.query.console ?? '');
-    if (!/^\d{1,4}$/.test(consoleId)) fail(400, 'Bitte wähle eine Konsole.');
-    const q = str(req.query.q, 100, 'Der Suchbegriff').toLowerCase();
-    const all = await cached(`ra:${consoleId}`, 24 * HOUR, () => sources.raGames(consoleId, key));
-    res.json(all.filter((g) => g.title.toLowerCase().includes(q)).slice(0, 40));
+  /** Lädt die Spielelisten der Konsolen, ein paar je Aufruf. Die App ruft das auf, solange more gesetzt ist, und danach erst wieder nach einer Woche. */
+  api.post('/search/prepare', async (req, res) => {
+    const key = raKey(req.user); const old = Date.now() - 7 * 24 * HOUR; if (!key) return res.json({ more: false });
+    try {
+      if (!await db.get('SELECT 1 FROM app.ra_consoles WHERE listed_at > ?', old)) {
+        await db.run(`INSERT INTO app.ra_consoles (id, name, listed_at) SELECT x.id, x.name, ?::float8 FROM jsonb_to_recordset(?::text::jsonb) AS x(id int, name text)
+          ON CONFLICT (id) DO UPDATE SET name = excluded.name, listed_at = excluded.listed_at`, Date.now(), JSON.stringify(await sources.raConsoles(key)));
+      }
+      const due = await db.all('SELECT id FROM app.ra_consoles WHERE fetched_at < ? ORDER BY fetched_at, id LIMIT 5', old);
+      await Promise.all(due.slice(0, 4).map(async ({ id }) => {
+        const games = (await sources.raGames(id, key)).map((g) => ({ id: Number(g.extId), title: g.title, icon: g.cover, words: norm(g.title) }));
+        await db.run(`INSERT INTO app.ra_games (id, console_id, title, icon, words) SELECT x.id, ?::int, x.title, x.icon, x.words FROM jsonb_to_recordset(?::text::jsonb) AS x(id int, title text, icon text, words text)
+          ON CONFLICT (id) DO UPDATE SET console_id = excluded.console_id, title = excluded.title, icon = excluded.icon, words = excluded.words`, id, JSON.stringify(games));
+        await db.run('UPDATE app.ra_consoles SET fetched_at = ? WHERE id = ?', Date.now(), id);
+      }));
+      res.json({ more: due.length > 4 });
+    } catch (e) { console.error('RetroAchievements, Spielelisten:', e.message); res.json({ more: false }); }
   });
 
   const entryOf = (userId, gameId) => db.get('SELECT * FROM app.entries WHERE user_id = ? AND game_id = ?', userId, gameId);

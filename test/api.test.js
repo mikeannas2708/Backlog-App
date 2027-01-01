@@ -73,7 +73,7 @@ test('Passwort vergessen: Notfallcode gilt einmal und beendet alte Sitzungen', a
 
 test('Steam-Spiel hinzufügen, Genres als Tags, Trailer, halbe Sterne', async () => {
   const c = await user();
-  assert.equal((await c('GET', '/search/steam?q=portal')).body[0].extId, '620');
+  assert.equal((await c('GET', '/search?q=portal')).body.hits[0].options[0].extId, '620');
   const id = await add(c, { source: 'steam', extId: '620', status: 'backlog' });
   const d = (await c('GET', `/games/${id}`)).body;
   assert.deepEqual(d.entry.tags, ['Action', 'Abenteuer']);
@@ -144,14 +144,16 @@ test('Passwort über Steam zurücksetzen: nur bestätigte Verbindung, Schein gil
 
 test('RetroAchievements: Schlüssel nötig, verpassbare offiziell markiert, Schlüssel bleibt geheim', async () => {
   const c = await user();
-  assert.equal((await c('GET', '/search/ra/consoles')).status, 400);
+  assert.equal((await c('POST', '/search/prepare')).body.more, false);
   assert.match((await c('PATCH', '/me', { raKey: 'falsch' })).body.error, /abgelehnt/);
   assert.match((await c('PATCH', '/me', { raKey: 'k', raUser: 'unbekannt' })).body.error, /„unbekannt“/);
   assert.equal((await c('GET', '/me')).body.hasRaKey, false);
   await c('PATCH', '/me', { raKey: 'SUPERGEHEIM', raUser: 'mike' });
   assert.ok(!JSON.stringify((await c('GET', '/me')).body).includes('SUPERGEHEIM'));
   assert.ok(!(await db.get('SELECT ra_key FROM app.users WHERE id = ?', c.id)).ra_key.includes('SUPERGEHEIM'));
-  assert.equal((await c('GET', '/search/ra?console=3&q=chrono')).body[0].extId, '319');
+  assert.equal((await c('POST', '/search/prepare')).body.more, false);
+  const [hit] = (await c('GET', '/search?q=chrono%20trigger')).body.hits;
+  assert.deepEqual(hit.options.map((o) => [o.source, o.extId, o.name]), [['ra', '319', 'SNES/Super Famicom (RetroAchievements)'], ['igdb', '10-48', 'PlayStation 4']]);
   const id = await add(c, { source: 'ra', extId: '319', status: 'playing' });
   const d = (await c('GET', `/games/${id}`)).body;
   assert.match(d.game.description, /^Chrono Trigger/); assert.equal(d.game.descriptionSource, 'Wikipedia');
@@ -321,15 +323,19 @@ test('Profilbild: nur echte JPEGs, für Freunde sichtbar, entfernbar', async () 
 
 test('PlayStation und Switch: Suche je Konsole, Zugang erneuern, Spieldaten', async () => {
   await db.run('DELETE FROM app.attempts');
-  const c = await user(); assert.equal((await c('GET', '/me')).body.consoleSearch, true);
-  const find = async (family, q) => (await c('GET', `/search/igdb?family=${family}&q=${encodeURIComponent(q)}`));
-  const hits = (await find('switch', 'zel"; da')).body;
-  assert.equal(state.passes, 2); assert.match(state.igdb, /^search "zel {3}da";/);
-  assert.deepEqual(hits.map((h) => [h.extId, h.platform]), [['7346-508', 'Nintendo Switch 2']]);
-  assert.deepEqual(hits[0].platforms, [{ id: 508, name: 'Nintendo Switch 2' }, { id: 130, name: 'Nintendo Switch' }]);
-  assert.match(hits[0].cover, /t_cover_small\/co3p2d\.jpg$/);
-  assert.equal((await find('ps', 'chrono')).body[0].platform, 'PlayStation 4');
-  assert.equal((await find('xbox', 'halo')).status, 400); assert.equal((await find('toString', 'halo')).status, 400);
+  const c = await user();
+  const find = async (q) => (await c('GET', `/search?q=${encodeURIComponent(q)}`)).body;
+  const { hits } = await find('zelda'); assert.ok(state.passes >= 2);
+  assert.deepEqual(hits.map((h) => h.title), ['Zelda']); assert.equal(hits[0].year, 2017); assert.match(hits[0].cover, /t_cover_small\/co3p2d\.jpg$/);
+  assert.deepEqual(hits[0].options.map((o) => [o.source, o.extId, o.name]), [['igdb', '7346-508', 'Nintendo Switch 2'], ['igdb', '7346-130', 'Nintendo Switch'], ['igdb', '7346-41', 'Wii U']]);
+  // Steam und Spieledatenbank ergeben einen Treffer, bei dem Steam den PC vertritt.
+  const portal = (await find('portal 2')).hits; assert.equal(portal.length, 1);
+  assert.deepEqual(portal[0].options.map((o) => o.name), ['PC (Steam)', 'PlayStation 3']);
+  // Ohne eigenen Schlüssel erscheinen Retro-Spiele ohne RetroAchievements.
+  assert.ok((await find('chrono trigger')).hits[0].options.every((o) => o.source === 'igdb'));
+  await find('x"; fields *;'); assert.ok(!state.igdb.includes('fields *'));
+  state.down = true; const none = await find('hades'); state.down = false;
+  assert.equal(none.hits.length, 0); assert.deepEqual(none.missing.sort(), ['Die Spieledatenbank', 'Steam']);
   const one = await add(c, { source: 'igdb', extId: '7346-508', status: 'backlog' }); const two = await add(c, { source: 'igdb', extId: '7346-130', status: 'done' });
   assert.notEqual(one, two);
   const { game, entry } = (await c('GET', `/games/${one}`)).body;
@@ -342,10 +348,10 @@ test('PlayStation und Switch: Suche je Konsole, Zugang erneuern, Spieldaten', as
   assert.ok((await c('PUT', `/entries/${one}/platform`, { platform: 48 })).status >= 400);
   assert.equal((await c('PUT', `/entries/${one}/platform`, { platform: 130 })).body.gameId, two);
   const moved = (await c('GET', `/games/${two}`)).body;
-  assert.deepEqual([moved.game.platform, moved.game.platforms.length, moved.entry.rating, moved.entry.notes], ['Nintendo Switch', 2, 4.5, 'Ostwind']);
+  assert.deepEqual([moved.game.platform, moved.game.platforms.length, moved.entry.rating, moved.entry.notes], ['Nintendo Switch', 3, 4.5, 'Ostwind']);
   assert.equal((await c('GET', `/games/${one}`)).body.entry, null);
   for (const extId of ['7346-48', '7346', '7346-130;']) assert.ok((await c('POST', '/entries', { source: 'igdb', extId, status: 'backlog' })).status >= 400);
-  for (const [access, text] of [[null, /noch nicht eingerichtet/], [{ id: 'x', secret: 'falsch' }, /nimmt den hinterlegten Zugang nicht an/]]) await assert.rejects(makeSources({ fetch: fakeFetch, igdb: access }).igdbSearch('zelda', 'switch'), text);
+  for (const [access, text] of [[null, /noch nicht eingerichtet/], [{ id: 'x', secret: 'falsch' }, /nimmt den hinterlegten Zugang nicht an/]]) await assert.rejects(makeSources({ fetch: fakeFetch, igdb: access }).igdbSearch('zelda'), text);
 });
 
 test('Hochkant-Cover: gleicher Name, ältestes Spiel, fehlende Steam-Cover', async () => {
