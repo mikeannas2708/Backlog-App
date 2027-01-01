@@ -46,7 +46,7 @@ const igdbImage = (x, size) => (/^\w+$/.test(x?.image_id ?? '') ? `https://image
 
 export const platformList = (ids) => [...PLATFORMS].filter(([id]) => ids.includes(id)).map(([id, name]) => ({ id, name }));
 
-export function makeSources({ igdb, itad, fetch = globalThis.fetch, cc = 'de', lang = 'german' } = {}) {
+export function makeSources({ igdb, ggdeals, fetch = globalThis.fetch, cc = 'de', lang = 'german' } = {}) {
   async function getJson(url, label) {
     let res;
     try { res = await fetch(url, { signal: AbortSignal.timeout(12000), headers: { 'User-Agent': 'Speicherstand/1.0' } }); }
@@ -87,33 +87,25 @@ export function makeSources({ igdb, itad, fetch = globalThis.fetch, cc = 'de', l
     return res.json();
   }
 
-  /** IsThereAnyDeal sammelt die Preise autorisierter PC-Shops. Keyshops sind nicht dabei. */
-  async function askItad(path, body) {
-    let res;
-    try { res = await fetch(`https://api.isthereanydeal.com/${path}`, { method: 'POST', signal: AbortSignal.timeout(12000), headers: { 'ITAD-API-Key': itad, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
-    catch { throw new SourceError('Der Preisvergleich ist gerade nicht erreichbar.'); }
-    if (!res.ok) { console.error('IsThereAnyDeal:', path, res.status, (await res.text()).slice(0, 200)); throw new SourceError(`Der Preisvergleich hat mit Fehler ${res.status} geantwortet.`); }
-    return res.json();
-  }
-
   return {
-    hasIgdb: !!igdb, hasItad: !!itad,
+    hasIgdb: !!igdb, hasGgDeals: !!ggdeals,
 
-    /** Preise aller PC-Shops außer Steam, das die App selbst fragt. games: { key, appid } oder { key, title }. Liefert key auf Angebote. */
-    async pcOffers(games) {
-      const out = new Map(games.map((g) => [g.key, []])); const byId = new Map();
-      const link = (ids, pick) => { for (const g of games) { const id = ids[pick(g)]; if (id) byId.set(id, [...(byId.get(id) ?? []), g.key]); } };
-      const apps = games.filter((g) => g.appid); const titles = games.filter((g) => !g.appid);
-      if (apps.length) link(await askItad('lookup/id/shop/61/v1', apps.map((g) => `app/${g.appid}`)), (g) => g.appid && `app/${g.appid}`);
-      if (titles.length) link(await askItad('lookup/id/title/v1', titles.map((g) => g.title)), (g) => !g.appid && g.title);
-      const ids = [...byId.keys()];
-      for (let i = 0; i < ids.length; i += 100) {
-        for (const g of await askItad(`games/prices/v3?country=${cc.toUpperCase()}&vouchers=false`, ids.slice(i, i + 100))) {
-          const offers = (g.deals ?? []).filter((d) => d.shop?.id !== 61 && /^https:/.test(d.url ?? '')).map((d) => ({ shop: d.shop.name, url: d.url, currency: d.price.currency, initial: d.regular.amountInt, final: d.price.amountInt, discount: d.cut ?? 0 }));
-          for (const key of byId.get(g.id) ?? []) out.set(key, offers);
-        }
-      }
-      return out;
+    /** Der Preis bei GOG, aus dem öffentlichen Katalog. Nur bei gleichem Titel. */
+    async gogOffers(title) {
+      const query = `like:${title.replace(/[™®©]/g, '').trim()}`;
+      const d = await getJson(`https://catalog.gog.com/v1/catalog?${new URLSearchParams({ limit: '20', query, countryCode: cc.toUpperCase(), locale: 'de-DE', currencyCode: 'EUR', productType: 'in:game,pack' })}`, 'GOG');
+      const hit = (d.products ?? []).find((x) => norm(x.title ?? '') === norm(title) && x.price?.finalMoney && /^https:/.test(x.storeLink ?? '')); if (!hit) return [];
+      const cents = (m) => Math.round(Number(m.amount) * 100); const final = cents(hit.price.finalMoney); const initial = cents(hit.price.baseMoney ?? hit.price.finalMoney);
+      return [{ shop: 'GOG', url: hit.storeLink, currency: hit.price.finalMoney.currency, initial, final, discount: final < initial ? Math.round((1 - final / initial) * 100) : 0 }];
+    },
+
+    /**
+     * Der günstigste Preis aller offiziellen PC-Shops laut GG.deals, für höchstens 100 Steam-Nummern. Den Shop selbst nennt die Schnittstelle nicht.
+     * Die Nutzungsregeln verlangen, auf GG.deals zu verlinken. Preise von Keyshops bleiben weg.
+     */
+    async ggDeals(appids) {
+      const d = await getJson(`https://api.gg.deals/v1/prices/by-steam-app-id/?${new URLSearchParams({ ids: appids.join(','), key: ggdeals, region: cc })}`, 'GG.deals');
+      return new Map(Object.entries(d.data ?? {}).filter(([, g]) => g?.prices?.currentRetail != null && /^https:/.test(g.url ?? '')).map(([id, g]) => [id, { url: g.url, currency: g.prices.currency, final: Math.round(Number(g.prices.currentRetail) * 100) }]));
     },
 
     /** Der Preis im deutschen Nintendo eShop. Gefunden wird das Spiel über die Suche der Nintendo-Seite, nur bei gleichem Titel. */

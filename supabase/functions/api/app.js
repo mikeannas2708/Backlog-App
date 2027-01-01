@@ -376,10 +376,25 @@ export function createApp({ db, sources, config }) {
       await db.run('UPDATE app.games SET price = ?, price_at = ? WHERE id = ?', p && JSON.stringify(p), Date.now(), g.id);
     }
   }
+  const GG = 'GG.deals, günstigster Shop';
   const saveOffers = (id, offers) => db.run('UPDATE app.games SET offers = ?, offers_at = ? WHERE id = ?', JSON.stringify(offers), Date.now(), id);
+  /** Fällt GOG oder GG.deals aus, bleibt dessen letzter Preis stehen. */
   async function refreshPcShops(games, maxAge) {
-    const stale = sources.hasItad ? games.filter((g) => (g.source === 'steam' || (g.source === 'igdb' && g.platform === 'PC')) && g.offers_at < Date.now() - maxAge) : [];
-    if (stale.length) for (const [id, offers] of await sources.pcOffers(stale.map((g) => ({ key: g.id, ...(g.source === 'steam' ? { appid: g.ext_id } : { title: g.title }) })))) await saveOffers(id, offers);
+    const stale = games.filter((g) => (g.source === 'steam' || (g.source === 'igdb' && g.platform === 'PC')) && g.offers_at < Date.now() - maxAge).slice(0, 40); let problem = null;
+    const old = (g, shop) => JSON.parse(g.offers ?? '[]').filter((o) => o.shop === shop); const failed = (e) => { problem = e; };
+    const appids = stale.filter((g) => g.source === 'steam').map((g) => g.ext_id);
+    const gg = sources.hasGgDeals && appids.length ? await sources.ggDeals(appids).catch(failed) : new Map();
+    const compared = (g) => {
+      if (!gg) return old(g, GG);
+      const o = gg.get(g.ext_id); if (g.source !== 'steam' || !o) return [];
+      // GG.deals nennt keinen Normalpreis, deshalb gilt der von Steam.
+      const initial = Math.max(o.final, (g.price && JSON.parse(g.price).initial) || 0);
+      return [{ ...o, shop: GG, initial, discount: o.final < initial ? Math.round((1 - o.final / initial) * 100) : 0 }];
+    };
+    for (let i = 0; i < stale.length; i += 5) {
+      await Promise.all(stale.slice(i, i + 5).map(async (g) => saveOffers(g.id, [...(await sources.gogOffers(g.title).catch(failed) ?? old(g, 'GOG')), ...compared(g)])));
+    }
+    if (problem) throw problem;
   }
   async function refreshNintendo(games, maxAge) {
     const stale = games.filter((g) => g.source === 'igdb' && g.platform?.startsWith('Nintendo Switch') && g.offers_at < Date.now() - maxAge).slice(0, 20);
@@ -387,10 +402,11 @@ export function createApp({ db, sources, config }) {
   }
   /** Fällt ein Shop aus, bleiben seine letzten Preise stehen. Liefert die Namen der Ausfälle. */
   async function refreshPrices(games, maxAge = 6 * HOUR) {
-    const jobs = { Steam: refreshSteam, 'Der Vergleich der PC-Shops': refreshPcShops, 'Nintendo eShop': refreshNintendo };
-    const failed = await Promise.all(Object.entries(jobs).map(async ([name, job]) => {
-      try { await job(games, maxAge); return null; } catch (e) { console.error('Preise:', name, e.message); return name; }
-    }));
+    const run = async (name, job, list) => { try { await job(list, maxAge); return null; } catch (e) { console.error('Preise:', name, e.message); return name; } };
+    const failed = [await run('Steam', refreshSteam, games)];
+    // Steam zuerst, weil der Vergleich dessen Normalpreis braucht.
+    const now = await db.all('SELECT * FROM app.games WHERE id IN (SELECT jsonb_array_elements_text(?::text::jsonb)::int)', JSON.stringify(games.map((g) => g.id)));
+    failed.push(...await Promise.all([run('Andere PC-Shops', refreshPcShops, now), run('Nintendo eShop', refreshNintendo, now)]));
     return failed.filter(Boolean);
   }
 

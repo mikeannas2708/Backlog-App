@@ -39,12 +39,12 @@ export async function fakeFetch(url, init) {
   if (u.pathname.includes('ICommunityService/GetApps')) {
     return json({ response: { apps: [...q].filter(([k]) => k.startsWith('appids')).map(([, id]) => ({ 224060: { appid: 224060, name: 'Deadpool', app_type: 1 }, 228980: { appid: 228980, name: 'Redistributables', app_type: 4 } })[id] ?? { appid: Number(id) }) } });
   }
-  if (u.hostname === 'api.isthereanydeal.com') {
-    const ids = JSON.parse(init.body);
-    if (u.pathname.startsWith('/lookup/')) return json(Object.fromEntries(ids.map((x) => [x, { 'app/1145360': 'uuid-hades', 'app/620': 'uuid-portal' }[x] ?? null])));
-    const deal = (id, name, now, before) => ({ shop: { id, name }, price: { amount: now / 100, amountInt: now, currency: 'EUR' }, regular: { amount: before / 100, amountInt: before, currency: 'EUR' }, cut: Math.round((1 - now / before) * 100), url: `https://itad.link/${id}/` });
-    return json(ids.map((id) => ({ id, deals: [deal(61, 'Steam', 1, 2), deal(35, 'GOG', 500, 2450), deal(16, 'Epic Game Store', 2450, 2450)] })));
+  if (u.hostname === 'catalog.gog.com') {
+    const p = (title, now, before) => ({ title, storeLink: 'https://www.gog.com/de/game/x', price: { finalMoney: { amount: now, currency: 'EUR' }, baseMoney: { amount: before, currency: 'EUR' } } });
+    if (state.gogDown) return json({}, 503);
+    return json({ products: [p('Hades Soundtrack', '1.00', '1.00'), p('Hades™', '5.00', '24.50')].filter((x) => x.title.startsWith(q.get('query').slice(5))) });
   }
+  if (u.hostname === 'api.gg.deals') return json({ success: true, data: Object.fromEntries(q.get('ids').split(',').map((id) => [id, id === '1145360' ? { title: 'Hades', url: 'https://gg.deals/game/hades/', prices: { currentRetail: '4.90', currentKeyshops: '2.10', currency: 'EUR' } } : null])) });
   if (u.hostname === 'searching.nintendo-europe.com') return json({ response: { docs: [
     { title: 'Zelda DLC-Paket', url: '/de-de/x.html', system_names_txt: ['Nintendo Switch'], nsuid_txt: ['70050000000001'] },
     { title: 'Zelda™ – Nintendo Switch 2 Edition', url: '/de-de/z2.html', system_names_txt: ['Nintendo Switch 2'], nsuid_txt: ['70050000000002', '70010000000002'] },

@@ -2,9 +2,13 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.22.1 (2027-01-01)
+
+- Neu: PC-Spiele zeigen jetzt auch den Preis bei GOG. Den günstigsten Preis aller offiziellen Shops ergänzt GG.deals, sobald der Zugang eingerichtet ist.
+
 ## 1.22.0 (2027-01-01)
 
-- Neu: Die Wishlist vergleicht Preise über mehrere Shops. Für Switch-Spiele kommt der Nintendo eShop dazu, für PC-Spiele GOG, Epic Games, Humble und weitere, sobald der Zugang zum Preisvergleich eingerichtet ist. Oben steht immer der günstigste Preis.
+- Neu: Die Wishlist vergleicht Preise über mehrere Shops. Für Switch-Spiele kommt der Nintendo eShop dazu, weitere PC-Shops folgen. Oben steht immer der günstigste Preis.
 - Neu: Auch die Spielseite zeigt die Preise aller Shops.
 
 ## 1.21.0 (2027-01-01)

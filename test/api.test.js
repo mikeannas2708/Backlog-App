@@ -7,7 +7,7 @@ import { startDatabase } from '../scripts/datenbank.js';
 import { calls, fakeFetch, state } from './fixtures.js';
 
 let server; let base; let db; let pg;
-const listen = (config, igdb = { id: 'kennung', secret: 'geheim' }) => new Promise((r) => { const s = createApp({ db, sources: makeSources({ fetch: fakeFetch, igdb, itad: 'schluessel' }), config: async () => config }).listen(0, '127.0.0.1', () => r(s)); });
+const listen = (config, igdb = { id: 'kennung', secret: 'geheim' }) => new Promise((r) => { const s = createApp({ db, sources: makeSources({ fetch: fakeFetch, igdb, ggdeals: 'schluessel' }), config: async () => config }).listen(0, '127.0.0.1', () => r(s)); });
 before(async () => {
   pg = await startDatabase({ port: 54330 });
   db = openDb(pg.url);
@@ -173,12 +173,15 @@ test('Wishlist: Angebote, gebündelte Preisabfrage, Ausfall von Steam', async ()
   await db.run('UPDATE app.games SET price = NULL, price_at = 0, offers = NULL, offers_at = 0');
   calls.length = 0;
   const w = (await c('GET', '/wishlist')).body;
-  assert.equal(calls.filter((x) => x.includes('store.steampowered')).length, 1); assert.equal(calls.length, 1 + 2); assert.deepEqual(w.missing, []);
-  assert.deepEqual(w.items.find((x) => x.game.id === id).game.offers.map((o) => [o.shop, o.final, o.initial, o.discount]), [['GOG', 500, 2450, 80], ['Epic Game Store', 2450, 2450, 0]]);
+  assert.equal(calls.filter((x) => x.includes('store.steampowered')).length, 1); assert.equal(calls.length, 1 + 3); assert.deepEqual(w.missing, []);
+  assert.deepEqual(w.items.find((x) => x.game.id === id).game.offers.map((o) => [o.shop, o.final, o.initial, o.discount]), [['GOG', 500, 2450, 80], ['GG.deals, günstigster Shop', 490, 2450, 80]]);
   assert.equal(w.items.find((x) => x.game.id === id).game.price.final, 612);
+  // Fällt nur GOG aus, bleibt dessen alter Preis neben dem neuen von GG.deals stehen.
+  await db.run('UPDATE app.games SET offers_at = 1'); state.gogDown = true; const half = (await c('GET', '/wishlist')).body; state.gogDown = false;
+  assert.deepEqual(half.missing, ['Andere PC-Shops']); assert.equal(half.items.find((x) => x.game.id === id).game.offers.length, 2);
   await db.run('UPDATE app.games SET price_at = 1, offers_at = 1'); state.down = true;
   const off = (await c('GET', '/wishlist')).body; state.down = false;
-  assert.deepEqual(off.missing, ['Steam', 'Der Vergleich der PC-Shops']); assert.equal(off.items.find((x) => x.game.id === id).game.offers.length, 2); assert.equal(off.items.length, 2); assert.equal(off.items.find((x) => x.game.id === id).game.price.final, 612);
+  assert.deepEqual(off.missing, ['Steam', 'Andere PC-Shops']); assert.equal(off.items.find((x) => x.game.id === id).game.offers.length, 2); assert.equal(off.items.length, 2); assert.equal(off.items.find((x) => x.game.id === id).game.price.final, 612);
 });
 
 test('Steam-Bibliothek importieren: nur Spiele, nichts doppelt, Details beim Öffnen', async () => {
