@@ -2,6 +2,10 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.24.2 (2027-01-01)
+
+- Geändert: Der Bewertungsfilter zeigt jetzt genau eine Stufe, zum Beispiel nur Spiele mit 4 und 4,5 Sternen.
+
 ## 1.24.1 (2027-01-01)
 
 - Behoben: Beim Ändern der Plattform werden auch Spiele gefunden, die bei Steam „Remastered“ im Namen tragen.

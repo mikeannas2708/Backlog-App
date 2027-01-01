@@ -17,7 +17,7 @@ const SORT: Record<string, [string, (a: Item, b: Item) => number]> = {
   bewertung: ['Beste Bewertung', (a, b) => (b.entry.rating ?? 0) - (a.entry.rating ?? 0)],
 };
 
-const STARS: [string, string][] = [['5', '5 Sterne'], ['4', 'Ab 4 Sternen'], ['3', 'Ab 3 Sternen'], ['2', 'Ab 2 Sternen'], ['1', 'Ab 1 Stern'], ['ohne', 'Ohne Bewertung']];
+const STARS: [string, string][] = [['5', '5 Sterne'], ['4', '4 und 4,5 Sterne'], ['3', '3 und 3,5 Sterne'], ['2', '2 und 2,5 Sterne'], ['1', '1 und 1,5 Sterne'], ['0', '0,5 Sterne'], ['ohne', 'Ohne Bewertung']];
 const ACHIEVEMENTS: Record<string, [string, (e: Entry) => boolean]> = {
   alle: ['Komplett', (e) => perfect(e)],
   teil: ['Teilweise', (e) => !!e.achievements?.unlocked && !perfect(e)],
@@ -74,7 +74,7 @@ export function GameList({ items, tabs = TABS, base = true, from, onChange }: { 
   // Ein gewählter Filter gilt auch beim Wechsel der Liste weiter und bleibt deshalb immer auswählbar.
   const choices = (all: string[], now: string) => [...new Set(now ? [...all, now] : all)].sort((a, b) => a.localeCompare(b, 'de')).map((x) => <option key={x}>{x}</option>);
   const shown = inTab.filter((i) => (!tag || i.entry.tags.includes(tag)) && (!platform || platformOf(i) === platform) && (!heart || i.entry.favorite) && (!ACHIEVEMENTS[got] || ACHIEVEMENTS[got][1](i.entry))
-    && (!stars || (stars === 'ohne' ? !i.entry.rating : (i.entry.rating ?? 0) >= Number(stars))) && i.game.title.toLowerCase().includes(q.toLowerCase())).sort(SORT[sort][1]);
+    && (!stars || (stars === 'ohne' ? !i.entry.rating : !!i.entry.rating && Math.floor(i.entry.rating) === Number(stars))) && i.game.title.toLowerCase().includes(q.toLowerCase())).sort(SORT[sort][1]);
   return <>
     <div className="tabs">{tabs.map((t) => <button key={t} aria-pressed={t === tab} onClick={() => set('liste', t)}>
       {STATUS[t]}<span className="count">{items.filter((i) => i.entry.status === t).length}</span></button>)}</div>
