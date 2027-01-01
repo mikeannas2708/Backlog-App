@@ -104,7 +104,15 @@ export function makeSources({ igdb, ggdeals, fetch = globalThis.fetch, cc = 'de'
      * Die Nutzungsregeln verlangen, auf GG.deals zu verlinken. Preise von Keyshops bleiben weg.
      */
     async ggDeals(appids) {
-      const d = await getJson(`https://api.gg.deals/v1/prices/by-steam-app-id/?${new URLSearchParams({ ids: appids.join(','), key: ggdeals, region: cc })}`, 'GG.deals');
+      let res;
+      try { res = await fetch(`https://api.gg.deals/v1/prices/by-steam-app-id/?${new URLSearchParams({ ids: appids.join(','), key: ggdeals, region: cc })}`, { signal: AbortSignal.timeout(12000) }); }
+      catch { throw new SourceError('GG.deals ist gerade nicht erreichbar.'); }
+      const text = await res.text(); let d = null; try { d = JSON.parse(text); } catch { /* keine Antwort der Schnittstelle */ }
+      if (!res.ok || !d?.success) {
+        // Der Schlüssel darf nie im Protokoll landen, auch nicht, wenn die Antwort ihn wiederholt.
+        console.error('GG.deals:', res.status, `Schlüssel mit ${ggdeals.length} Zeichen`, text.replaceAll(ggdeals, '***').slice(0, 300));
+        throw new SourceError(`GG.deals hat mit Fehler ${res.status} geantwortet.`);
+      }
       return new Map(Object.entries(d.data ?? {}).filter(([, g]) => g?.prices?.currentRetail != null && /^https:/.test(g.url ?? '')).map(([id, g]) => [id, { url: g.url, currency: g.prices.currency, final: Math.round(Number(g.prices.currentRetail) * 100) }]));
     },
 
