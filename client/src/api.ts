@@ -1,0 +1,63 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+export type Status = 'backlog' | 'playing' | 'done' | 'dropped' | 'wishlist';
+export type Price = { free?: true; currency: string; initial: number; final: number; discount: number };
+export type Game = {
+  id: number; source: 'steam' | 'ra' | 'manual'; extId: string; title: string; cover: string | null; header: string | null;
+  description: string | null; descriptionSource: string | null; genres: string[];
+  trailer: { hls?: string; mp4?: string; poster?: string; name?: string } | null;
+  platform: string | null; developer: string | null; released: string | null; price: Price | null; storeUrl: string | null; editable?: boolean;
+};
+export type Guide = { title: string; url: string; site?: string; missable?: boolean };
+export type Entry = {
+  id: number; status: Status; rating: number | null; tags: string[]; finishedAt: number | null; createdAt: number;
+  notes: string; guides: Guide[]; trailerUrl: string | null; trailerId: string | null; description: string | null;
+};
+export type Item = { game: Game; entry: Entry };
+export type SearchHit = { source: 'steam' | 'ra'; extId: string; title: string; cover: string | null; platform: string };
+export type Achievement = {
+  id: string; title: string; desc: string; icon: string | null; hidden: boolean; percent: number | null; points?: number;
+  unlocked: boolean | null; unlockedAt: number | null; missable: { official: boolean; mine: boolean; friends: string[] };
+};
+export type Me = {
+  id: number; email: string; username: string; steamId: string | null; hasSteamKey: boolean; raUser: string | null; hasRaKey: boolean;
+  inviteCode: string | null; share: { backlog: boolean; done: boolean; wishlist: boolean }; badges: { recommendations: number; requests: number; deals: number };
+};
+export type Person = { id: number; username: string };
+
+export const STATUS: Record<Status, string> = { backlog: 'Backlog', playing: 'Spiele ich gerade', done: 'Durchgespielt', dropped: 'Abgebrochen', wishlist: 'Wishlist' };
+
+export class ApiError extends Error { constructor(public status: number, message: string) { super(message); } }
+
+export async function api<T = { ok: true }>(method: string, path: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, { method, headers: { 'X-Speicherstand': '1', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  } catch { throw new ApiError(0, 'Keine Verbindung zum Server. Läuft die App noch?'); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 401 && path !== '/login' && path !== '/me') window.dispatchEvent(new Event('abgemeldet'));
+    throw new ApiError(res.status, data.error ?? 'Da ist etwas schiefgelaufen.');
+  }
+  return data;
+}
+
+/** Lädt Daten und verwirft Antworten, die durch eine neuere Anfrage überholt sind. */
+export function useLoad<T>(path: string | null) {
+  const [state, setState] = useState<{ path: string | null; data?: T; error?: string }>({ path });
+  const run = useRef(0);
+  const reload = useCallback(async () => {
+    const mine = ++run.current;
+    if (!path) return;
+    try { const data = await api<T>('GET', path); if (mine === run.current) setState({ path, data }); }
+    catch (e) { if (mine === run.current) setState((s) => ({ path, data: s.path === path ? s.data : undefined, error: (e as Error).message })); }
+  }, [path]);
+  useEffect(() => { reload(); return () => { run.current++; }; }, [reload]);
+  const current = state.path === path ? state : { path };
+  const setData = useCallback((f: (d: T) => T) => setState((s) => (s.data ? { ...s, data: f(s.data) } : s)), []);
+  return { data: (current as typeof state).data, error: (current as typeof state).error, reload, setData };
+}
+
+export const euro = (cents: number, currency = 'EUR') => new Intl.NumberFormat('de-DE', { style: 'currency', currency }).format(cents / 100);
+export const day = (ms: number) => new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'long', year: 'numeric' }).format(ms);
+export const decimal = (n: number) => n.toLocaleString('de-DE', { maximumFractionDigits: 1 });

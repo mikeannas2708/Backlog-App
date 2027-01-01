@@ -1,0 +1,157 @@
+/** Zugriffe auf Steam, RetroAchievements und Wikipedia. Jede Funktion liefert bereits aufgeräumte Daten. */
+
+export class SourceError extends Error {}
+
+const STORE = 'https://store.steampowered.com';
+const API = 'https://api.steampowered.com';
+const RA = 'https://retroachievements.org/API';
+const RA_MEDIA = 'https://media.retroachievements.org';
+const STEAM_ASSETS = 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps';
+
+const decode = (s = '') => s.replace(/<[^>]+>/g, ' ')
+  .replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+  .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+const https = (u) => (typeof u === 'string' ? u.replace(/^http:/, 'https:') : null);
+const norm = (s) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, ' ').trim();
+
+export function makeSources({ fetch = globalThis.fetch, cc = 'de', lang = 'german' } = {}) {
+  async function getJson(url, label) {
+    let res;
+    try { res = await fetch(url, { signal: AbortSignal.timeout(12000), headers: { 'User-Agent': 'Speicherstand/1.0' } }); }
+    catch { throw new SourceError(`${label} ist gerade nicht erreichbar.`); }
+    if (!res.ok) {
+      const err = new SourceError(res.status === 429 ? `${label} bremst gerade Anfragen. Versuche es in ein paar Minuten noch einmal.`
+        : [401, 403].includes(res.status) && url.includes('/API/') ? 'RetroAchievements hat deinen API-Schlüssel abgelehnt. Prüfe ihn im Konto.'
+        : `${label} hat mit Fehler ${res.status} geantwortet.`);
+      err.status = res.status;
+      throw err;
+    }
+    try { return await res.json(); } catch { throw new SourceError(`${label} hat eine unlesbare Antwort geschickt.`); }
+  }
+
+  const price = (p) => p && {
+    currency: p.currency, initial: p.initial, final: p.final, discount: p.discount_percent ?? 0,
+  };
+
+  return {
+    async steamSearch(term) {
+      const d = await getJson(`${STORE}/api/storesearch/?${new URLSearchParams({ term, l: lang, cc })}`, 'Steam');
+      return (d.items ?? []).filter((i) => i.type === 'app').map((i) => ({
+        source: 'steam', extId: String(i.id), title: i.name, cover: https(i.tiny_image), platform: 'Steam',
+      }));
+    },
+
+    async steamGame(appid) {
+      const d = (await getJson(`${STORE}/api/appdetails?${new URLSearchParams({ appids: appid, cc, l: lang })}`, 'Steam'))?.[appid];
+      if (!d?.success) throw new SourceError('Dieses Spiel gibt es im deutschen Steam-Shop nicht.');
+      const g = d.data;
+      const movie = g.movies?.find((m) => m.highlight) ?? g.movies?.[0];
+      const trailer = movie && {
+        hls: https(movie.hls_h264), mp4: https(movie.mp4?.max ?? movie.mp4?.['480']), poster: https(movie.thumbnail), name: movie.name,
+      };
+      return {
+        title: g.name,
+        cover: `${STEAM_ASSETS}/${appid}/library_600x900.jpg`, header: https(g.header_image),
+        description: decode(g.short_description), description_source: 'Steam',
+        genres: (g.genres ?? []).map((x) => x.description),
+        trailer: trailer?.hls || trailer?.mp4 ? trailer : null,
+        platform: 'Steam', developer: (g.developers ?? []).join(', '), released: g.release_date?.date ?? null,
+        price: g.is_free ? { free: true } : price(g.price_overview) ?? null,
+      };
+    },
+
+    /** Preise für viele Spiele in einer Anfrage. Steam erlaubt das nur mit filters=price_overview. */
+    async steamPrices(appids) {
+      const out = new Map();
+      for (let i = 0; i < appids.length; i += 50) {
+        const chunk = appids.slice(i, i + 50);
+        const d = await getJson(`${STORE}/api/appdetails?appids=${chunk.join(',')}&cc=${cc}&filters=price_overview`, 'Steam');
+        for (const id of chunk) if (d?.[id]?.success) out.set(id, price(d[id].data?.price_overview) ?? null);
+      }
+      return out;
+    },
+
+    async steamAchievements(appid, key) {
+      if (key) {
+        const d = await getJson(`${API}/ISteamUserStats/GetSchemaForGame/v2/?${new URLSearchParams({ key, appid, l: lang })}`, 'Steam');
+        const pct = new Map();
+        try {
+          const g = await getJson(`${API}/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/?gameid=${appid}`, 'Steam');
+          for (const a of g.achievementpercentages?.achievements ?? []) pct.set(a.name, Number(a.percent));
+        } catch { /* Seltenheit ist nur Beiwerk */ }
+        return (d.game?.availableGameStats?.achievements ?? []).map((a) => ({
+          id: a.name, title: a.displayName, desc: a.description ?? '', icon: https(a.icon),
+          hidden: !!a.hidden, percent: pct.get(a.name) ?? null, missable: false,
+        }));
+      }
+      const d = await getJson(`${API}/IPlayerService/GetGameAchievements/v1/?${new URLSearchParams({ appid, language: lang })}`, 'Steam');
+      return (d.response?.achievements ?? []).map((a) => ({
+        id: a.internal_name, title: a.localized_name, desc: a.localized_desc ?? '',
+        icon: a.icon ? `https://shared.akamai.steamstatic.com/community_assets/images/apps/${appid}/${a.icon}` : null,
+        hidden: !!a.hidden, percent: a.player_percent_unlocked == null ? null : Number(a.player_percent_unlocked), missable: false,
+      }));
+    },
+
+    async steamUnlocked(appid, key, steamid) {
+      const d = await getJson(`${API}/ISteamUserStats/GetPlayerAchievements/v1/?${new URLSearchParams({ key, steamid, appid })}`, 'Steam');
+      return new Map((d.playerstats?.achievements ?? []).filter((a) => a.achieved).map((a) => [a.apiname, a.unlocktime * 1000 || null]));
+    },
+
+    async steamResolve(name, key) {
+      const d = await getJson(`${API}/ISteamUser/ResolveVanityURL/v1/?${new URLSearchParams({ key, vanityurl: name })}`, 'Steam');
+      return d.response?.success === 1 ? d.response.steamid : null;
+    },
+
+    async raConsoles(key) {
+      const d = await getJson(`${RA}/API_GetConsoleIDs.php?${new URLSearchParams({ y: key, a: 1, g: 1 })}`, 'RetroAchievements');
+      return d.map((c) => ({ id: c.ID, name: c.Name })).sort((a, b) => a.name.localeCompare(b.name));
+    },
+
+    async raGames(consoleId, key) {
+      const d = await getJson(`${RA}/API_GetGameList.php?${new URLSearchParams({ y: key, i: consoleId, f: 1 })}`, 'RetroAchievements');
+      return d.map((g) => ({
+        source: 'ra', extId: String(g.ID), title: g.Title, cover: RA_MEDIA + g.ImageIcon, platform: g.ConsoleName,
+      }));
+    },
+
+    /** Spieldaten, Achievements und – falls ein Nutzername dabei ist – der Fortschritt kommen in einer Antwort. */
+    async raGame(id, key, user) {
+      const q = user ? `API_GetGameInfoAndUserProgress.php?${new URLSearchParams({ y: key, g: id, u: user })}`
+        : `API_GetGameExtended.php?${new URLSearchParams({ y: key, i: id })}`;
+      const g = await getJson(`${RA}/${q}`, 'RetroAchievements');
+      if (!g?.Title) throw new SourceError('RetroAchievements kennt dieses Spiel nicht.');
+      const list = Object.values(g.Achievements ?? {}).sort((a, b) => a.DisplayOrder - b.DisplayOrder);
+      const players = g.NumDistinctPlayers || 0;
+      return {
+        game: {
+          title: g.Title, cover: g.ImageBoxArt ? RA_MEDIA + g.ImageBoxArt : null, header: g.ImageIngame ? RA_MEDIA + g.ImageIngame : null,
+          description: null, description_source: null,
+          genres: (g.Genre ?? '').split(/[,/]/).map((s) => s.trim()).filter(Boolean),
+          trailer: null, platform: g.ConsoleName, developer: g.Developer ?? null,
+          released: g.Released ? String(g.Released).slice(0, 10) : null,
+          guide_url: /^https?:\/\//.test(g.GuideURL ?? '') ? g.GuideURL : null, price: null,
+        },
+        achievements: list.map((a) => ({
+          id: String(a.ID), title: a.Title, desc: a.Description ?? '', icon: `${RA_MEDIA}/Badge/${a.BadgeName}.png`,
+          hidden: false, points: a.Points, percent: players ? Math.round((a.NumAwarded / players) * 1000) / 10 : null,
+          missable: a.type === 'missable',
+        })),
+        unlocked: new Map(list.filter((a) => a.DateEarned).map((a) => [String(a.ID), Date.parse(`${a.DateEarned.replace(' ', 'T')}Z`) || null])),
+      };
+    },
+
+    /** RetroAchievements hat keine Beschreibungen. Übernommen wird nur ein Artikel, dessen Titel wirklich passt. */
+    async wikipedia(title) {
+      const clean = title.replace(/~[^~]*~/g, '').replace(/\[[^\]]*\]/g, '').split('|')[0].trim();
+      const q = new URLSearchParams({
+        action: 'query', format: 'json', generator: 'search', gsrsearch: `${clean} Computerspiel`, gsrlimit: '5',
+        prop: 'extracts', exintro: '1', explaintext: '1', exsentences: '3', exlimit: '5',
+      });
+      const d = await getJson(`https://de.wikipedia.org/w/api.php?${q}`, 'Wikipedia');
+      const want = norm(clean);
+      const hit = Object.values(d.query?.pages ?? {})
+        .find((p) => norm(p.title.replace(/\s*\([^)]*\)$/, '')) === want && /spiel/i.test(p.extract ?? ''));
+      return hit ? hit.extract.replace(/\s+/g, ' ').trim() : null;
+    },
+  };
+}

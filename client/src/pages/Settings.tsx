@@ -1,0 +1,35 @@
+import { useState, type FormEvent, type ReactNode } from 'react';
+import { api } from '../api';
+import { useApp } from '../main';
+import { Dialog, ErrorNote } from '../ui';
+
+function Form({ children, onSave, button = 'Speichern' }: { children: ReactNode; onSave: (d: Record<string, string>) => Promise<unknown>; button?: string }) {
+  const { refresh, say } = useApp(); const [error, setError] = useState<string | null>(null); const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault(); const f = e.currentTarget; setBusy(true); setError(null);
+    try { await onSave(Object.fromEntries(new FormData(f)) as Record<string, string>); await refresh(); f.querySelectorAll<HTMLInputElement>('[type=password]').forEach((i) => { i.value = ''; }); say('Gespeichert'); }
+    catch (x) { setError((x as Error).message); } finally { setBusy(false); }
+  };
+  return <form className="stack" onSubmit={submit}>{children}<ErrorNote text={error} /><div><button disabled={busy}>{button}</button></div></form>;
+}
+const Ext = ({ href, children }: { href: string; children: ReactNode }) => <a href={href} target="_blank" rel="noreferrer">{children}</a>;
+
+export function SettingsPage() {
+  const { me, signOut, refresh, say } = useApp(); const [del, setDel] = useState(false); const [error, setError] = useState<string | null>(null);
+  const drop = async (field: string) => { try { await api('PATCH', '/me', { [field]: null }); await refresh(); } catch (e) { say((e as Error).message); } };
+  const key = (has: boolean, field: string) => (has ? <small>Ein Schlüssel ist gespeichert. <button type="button" className="link" onClick={() => drop(field)}>Löschen</button></small> : null);
+  const logout = async () => { try { await api('POST', '/logout', {}); signOut(); } catch (e) { say((e as Error).message); } };
+  return <div className="narrow">
+    <div className="title-row"><div><h1>{me.username}</h1><p className="muted">{me.email}</p></div><button onClick={logout}>Abmelden</button></div>
+    <section><h2>RetroAchievements</h2><p>Nötig, um Retro-Spiele zu suchen. Den Schlüssel findest du in deinen <Ext href="https://retroachievements.org/settings">RetroAchievements-Einstellungen</Ext>.</p>
+      <Form onSave={(d) => api('PATCH', '/me', d)}><label>Nutzername bei RetroAchievements<input name="raUser" defaultValue={me.raUser ?? ''} autoComplete="off" /></label>
+        <label>API-Schlüssel<input name="raKey" type="password" autoComplete="off" placeholder={me.hasRaKey ? 'Unverändert lassen' : ''} />{key(me.hasRaKey, 'raKey')}</label></Form></section>
+    <section><h2>Steam</h2><p>Nur nötig, um deinen eigenen Achievement-Fortschritt zu sehen. Den Schlüssel gibt es kostenlos auf der <Ext href="https://steamcommunity.com/dev/apikey">Steam-Seite für API-Schlüssel</Ext>. Deine Spieldetails müssen auf Steam öffentlich sein.</p>
+      <Form onSave={(d) => api('PATCH', '/me', d)}><label>Steam-ID oder Profil-Link<input name="steamId" defaultValue={me.steamId ?? ''} autoComplete="off" /></label>
+        <label>API-Schlüssel<input name="steamKey" type="password" autoComplete="off" placeholder={me.hasSteamKey ? 'Unverändert lassen' : ''} />{key(me.hasSteamKey, 'steamKey')}</label></Form></section>
+    <section><h2>Passwort ändern</h2><Form button="Passwort ändern" onSave={(d) => api('POST', '/me/password', d)}><label>Aktuelles Passwort<input name="password" type="password" required autoComplete="current-password" /></label><label>Neues Passwort<input name="newPassword" type="password" required minLength={8} autoComplete="new-password" /></label></Form></section>
+    <section><h2>Konto löschen</h2><p>Löscht deine Listen, Bewertungen, Notizen und Freundschaften endgültig.</p><button className="danger" onClick={() => setDel(true)}>Konto löschen</button></section>
+    {del && <Dialog title="Konto endgültig löschen?" onClose={() => setDel(false)}><form className="stack" onSubmit={async (e) => { e.preventDefault(); try { await api('POST', '/me/delete', Object.fromEntries(new FormData(e.currentTarget))); signOut(); } catch (x) { setError((x as Error).message); } }}>
+      <label>Passwort zur Bestätigung<input name="password" type="password" required autoComplete="current-password" /></label><ErrorNote text={error} /><button className="danger solid">Endgültig löschen</button></form></Dialog>}
+  </div>;
+}

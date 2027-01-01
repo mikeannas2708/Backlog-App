@@ -1,0 +1,163 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { createApp, youtubeId } from '../server/app.js';
+import { makeVault } from '../server/auth.js';
+import { openDb } from '../server/db.js';
+import { makeSources } from '../server/sources.js';
+import { calls, fakeFetch, state } from './fixtures.js';
+
+let server; let base; let db;
+before(async () => {
+  db = openDb(':memory:');
+  const app = createApp({ db, sources: makeSources({ fetch: fakeFetch }), vault: makeVault('test') });
+  await new Promise((r) => { server = app.listen(0, '127.0.0.1', r); });
+  base = `http://127.0.0.1:${server.address().port}/api`;
+});
+after(() => server.close());
+
+function client() {
+  let cookie = '';
+  return async (method, path, body, headers = { 'X-Speicherstand': '1' }) => {
+    const res = await fetch(base + path, { method, headers: { ...headers, 'Content-Type': 'application/json', cookie }, body: body && JSON.stringify(body) });
+    const set = res.headers.get('set-cookie'); if (set) cookie = set.split(';')[0];
+    return { status: res.status, body: await res.json() };
+  };
+}
+let n = 0;
+async function user() {
+  const c = client(); const username = `spieler${++n}`;
+  const r = await c('POST', '/register', { email: `${username}@example.com`, username, password: 'geheim123' });
+  assert.equal(r.status, 201);
+  return Object.assign(c, { id: r.body.id, username });
+}
+const befriend = async (a, b) => { await a('POST', '/friends', { username: b.username }); assert.equal((await b('POST', `/friends/${a.id}/accept`)).status, 200); };
+const add = async (c, body) => (await c('POST', '/entries', body)).body.gameId;
+
+test('Anmeldung: falsches Passwort, Abmelden, Sperre, fremde Anfragen', async () => {
+  const c = await user(); const email = `${c.username}@example.com`;
+  assert.equal((await c('GET', '/me')).status, 200);
+  await c('POST', '/logout'); assert.equal((await c('GET', '/me')).status, 401);
+  assert.equal((await c('POST', '/login', { email, password: 'geheim123' }, {})).status, 403);
+  assert.equal((await c('POST', '/login', { email: email.toUpperCase(), password: 'geheim123' })).status, 200);
+  for (let i = 0; i < 10; i++) assert.equal((await c('POST', '/login', { email, password: 'nein' })).status, 401);
+  assert.equal((await c('POST', '/login', { email, password: 'geheim123' })).status, 429);
+  assert.equal((await client()('POST', '/register', { email, username: 'anders', password: 'geheim123' })).status, 409);
+});
+
+test('Steam-Spiel hinzufügen, Genres als Tags, Trailer, halbe Sterne', async () => {
+  const c = await user();
+  assert.equal((await c('GET', '/search/steam?q=portal')).body[0].extId, '620');
+  const id = await add(c, { source: 'steam', extId: '620', status: 'backlog' });
+  const d = (await c('GET', `/games/${id}`)).body;
+  assert.deepEqual(d.entry.tags, ['Action', 'Abenteuer']);
+  assert.match(d.game.trailer.hls, /m3u8$/); assert.equal(d.game.price.discount, 80);
+  assert.ok(d.guides.some((g) => g.missable));
+  assert.equal((await c('POST', '/entries', { source: 'steam', extId: '620', status: 'done' })).status, 409);
+  const e = await c('PATCH', `/entries/${id}`, { status: 'done', rating: 4.5 });
+  assert.equal(e.body.rating, 4.5); assert.ok(e.body.finishedAt);
+  for (const rating of [0, 4.3, 5.5, '3']) assert.equal((await c('PATCH', `/entries/${id}`, { rating })).status, 400);
+  assert.equal((await c('PATCH', `/entries/${id}`, { guides: [{ url: 'javascript:alert(1)' }] })).status, 400);
+});
+
+test('Steam-Achievements: verpassbar markieren, Freunde sehen die Markierung', async () => {
+  const [a, b] = [await user(), await user()]; await befriend(a, b);
+  const id = await add(a, { source: 'steam', extId: '620', status: 'backlog' });
+  const first = (await a('GET', `/games/${id}/achievements`)).body;
+  assert.equal(first.items.length, 3); assert.equal(first.progress, 'not_connected');
+  await a('PUT', `/games/${id}/missable`, { achievementId: 'ACH.PARTY', on: true });
+  const seen = (await b('GET', `/games/${id}/achievements`)).body.items.find((x) => x.id === 'ACH.PARTY');
+  assert.deepEqual(seen.missable, { official: false, mine: false, friends: [a.username] });
+  await a('PATCH', '/me', { steamKey: 'KEY', steamId: 'https://steamcommunity.com/profiles/76561197960287930/' });
+  const p = (await a('GET', `/games/${id}/achievements`)).body;
+  assert.equal(p.progress, 'ok'); assert.equal(p.items[0].unlocked, true); assert.equal(p.items[1].unlocked, false);
+});
+
+test('RetroAchievements: Schlüssel nötig, verpassbare offiziell markiert, Schlüssel bleibt geheim', async () => {
+  const c = await user();
+  assert.equal((await c('GET', '/search/ra/consoles')).status, 400);
+  await c('PATCH', '/me', { raKey: 'falsch' });
+  assert.match((await c('POST', '/entries', { source: 'ra', extId: '319', status: 'backlog' })).body.error, /abgelehnt/);
+  await c('PATCH', '/me', { raKey: 'SUPERGEHEIM', raUser: 'mike' });
+  assert.ok(!JSON.stringify((await c('GET', '/me')).body).includes('SUPERGEHEIM'));
+  assert.ok(!db.get('SELECT ra_key FROM users WHERE id = ?', c.id).ra_key.includes('SUPERGEHEIM'));
+  assert.equal((await c('GET', '/search/ra?console=3&q=chrono')).body[0].extId, '319');
+  const id = await add(c, { source: 'ra', extId: '319', status: 'playing' });
+  const d = (await c('GET', `/games/${id}`)).body;
+  assert.match(d.game.description, /^Chrono Trigger/); assert.equal(d.game.descriptionSource, 'Wikipedia');
+  const { items } = (await c('GET', `/games/${id}/achievements`)).body;
+  assert.deepEqual(items.map((i) => [i.title, i.missable.official, i.unlocked]), [['Guten Morgen, Crono', false, true], ['Freispruch', true, false], ['Lavos', false, false]]);
+});
+
+test('Wishlist: Angebote, gebündelte Preisabfrage, Ausfall von Steam', async () => {
+  const c = await user();
+  const id = await add(c, { source: 'steam', extId: '1145360', status: 'wishlist' });
+  await add(c, { source: 'steam', extId: '367520', status: 'wishlist' });
+  assert.equal((await c('GET', '/me')).body.badges.deals, 1);
+  db.run('UPDATE games SET price = NULL, price_at = 0');
+  calls.length = 0;
+  const w = (await c('GET', '/wishlist')).body;
+  assert.equal(calls.length, 1); assert.equal(w.fresh, true);
+  assert.equal(w.items.find((x) => x.game.id === id).game.price.final, 612);
+  db.run('UPDATE games SET price_at = 1'); state.down = true;
+  const off = (await c('GET', '/wishlist')).body; state.down = false;
+  assert.equal(off.fresh, false); assert.equal(off.items.length, 2); assert.equal(off.items.find((x) => x.game.id === id).game.price.final, 612);
+});
+
+test('Freunde: nur geteilte Listen, keine Notizen, Empfehlungen', async () => {
+  const [a, b, x] = [await user(), await user(), await user()];
+  const manual = await add(a, { source: 'manual', title: 'Mein Modul', tags: ['Retro', 'retro'], status: 'done', trailerUrl: 'https://youtu.be/dQw4w9WgXcQ' });
+  await a('PATCH', `/entries/${manual}`, { notes: 'privat!' });
+  const wish = await add(a, { source: 'steam', extId: '1145360', status: 'wishlist' });
+  assert.equal((await b('GET', `/friends/${a.id}/entries`)).status, 404);
+  assert.equal((await b('GET', `/games/${manual}`)).status, 404);
+  assert.equal((await b('POST', '/recommendations', { friendId: a.id, gameId: wish })).status, 404);
+  await befriend(a, b);
+  await a('PATCH', '/me', { share: { wishlist: false } });
+  const list = (await b('GET', `/friends/${a.id}/entries`)).body;
+  assert.deepEqual(list.items.map((i) => i.game.title), ['Mein Modul']);
+  assert.ok(!JSON.stringify(list).includes('privat!'));
+  assert.deepEqual((await b('GET', `/games/${wish}`)).body.friends, []);
+  assert.equal((await b('GET', `/games/${manual}`)).status, 200);
+  assert.equal((await x('GET', `/games/${manual}`)).status, 404);
+  assert.equal((await b('PATCH', `/games/${manual}`, { title: 'Meins' })).status, 403);
+
+  await a('POST', '/recommendations', { friendId: b.id, gameId: wish, message: 'Spiel das!' });
+  assert.equal((await b('GET', '/me')).body.badges.recommendations, 1);
+  const [rec] = (await b('GET', '/recommendations')).body; assert.equal(rec.message, 'Spiel das!');
+  assert.equal((await x('POST', `/recommendations/${rec.id}`, { addTo: 'backlog' })).status, 404);
+  await b('POST', `/recommendations/${rec.id}`, { addTo: 'backlog' });
+  assert.equal((await b('GET', '/entries')).body[0].entry.status, 'backlog');
+  await b('DELETE', `/friends/${a.id}`);
+  assert.equal((await b('GET', `/friends/${a.id}/entries`)).status, 404);
+});
+
+test('Gegenseitige Anfrage verbindet sofort; Konto löschen', async () => {
+  const [a, b] = [await user(), await user()];
+  await a('POST', '/friends', { username: b.username });
+  assert.equal((await a('POST', `/friends/${b.id}/accept`)).status, 404);
+  assert.equal((await b('POST', '/friends', { username: a.username })).body.accepted, true);
+  assert.equal((await a('POST', '/me/delete', { password: 'falsch' })).status, 403);
+  assert.equal((await a('POST', '/me/delete', { password: 'geheim123' })).status, 200);
+  assert.equal((await b('GET', '/friends')).body.friends.length, 0);
+});
+
+test('YouTube-Links erkennen', () => {
+  for (const u of ['https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=3', 'https://youtu.be/dQw4w9WgXcQ', 'https://m.youtube.com/shorts/dQw4w9WgXcQ']) assert.equal(youtubeId(u), 'dQw4w9WgXcQ');
+  for (const u of ['https://evil.com/watch?v=dQw4w9WgXcQ', 'https://youtube.com/watch?v=x', null]) assert.equal(youtubeId(u), null);
+});
+
+test('Einladungscode schützt die Registrierung', async () => {
+  const app = createApp({ db: openDb(':memory:'), sources: makeSources({ fetch: fakeFetch }), vault: makeVault('x'), inviteCode: 'pixel' });
+  const srv = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
+  const url = `http://127.0.0.1:${srv.address().port}/api`;
+  const reg = (invite) => fetch(`${url}/register`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Speicherstand': '1' }, body: JSON.stringify({ email: 'a@example.com', username: 'anna', password: 'geheim123', invite }) });
+  assert.equal((await (await fetch(`${url}/config`)).json()).needsInvite, true);
+  assert.equal((await reg()).status, 403); assert.equal((await reg('falsch')).status, 403); assert.equal((await reg('pixel')).status, 201);
+  srv.close();
+});
+
+test('Patch Notes passen zur Version', async () => {
+  const fs = await import('node:fs/promises');
+  const { version } = JSON.parse(await fs.readFile('package.json', 'utf8'));
+  assert.equal((await fs.readFile('CHANGELOG.md', 'utf8')).match(/^## (\S+) \(\d{4}-\d\d-\d\d\)$/m)?.[1], version);
+});

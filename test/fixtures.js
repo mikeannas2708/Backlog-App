@@ -1,0 +1,56 @@
+/** Nachgebaute Antworten von Steam, RetroAchievements und Wikipedia in deren echtem Format. */
+const steam = {
+  620: ['Portal 2', ['Action', 'Abenteuer'], 969, 193, 80, 'Die „Perpetual Testing Initiative“ erlaubt es Ihnen nun, Rätsel für sich und Ihre Freunde zu entwerfen!'],
+  1145360: ['Hades', ['Action', 'Indie', 'RPG'], 2450, 612, 75, 'Trotzen Sie dem Gott der Toten, während Sie sich aus der Unterwelt herauskämpfen.'],
+  367520: ['Hollow Knight', ['Action', 'Abenteuer', 'Indie'], 1479, 1479, 0, 'Erkunde ein riesiges, verfallenes Königreich voller Insekten und Helden.'],
+};
+const priceOf = (id) => ({ currency: 'EUR', initial: steam[id][2], final: steam[id][3], discount_percent: steam[id][4] });
+export const calls = [];
+export const state = { down: false };
+
+export async function fakeFetch(url) {
+  const u = new URL(url); calls.push(u.href);
+  const json = (d, status = 200) => new Response(JSON.stringify(d), { status });
+  const q = u.searchParams;
+  if (state.down) throw new TypeError('fetch failed');
+  if (u.pathname === '/api/storesearch/') {
+    return json({ items: Object.entries(steam).filter(([, g]) => g[0].toLowerCase().includes(q.get('term').toLowerCase()))
+      .map(([id, g]) => ({ type: 'app', name: g[0], id: Number(id), tiny_image: `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${id}/capsule_231x87.jpg` })) });
+  }
+  if (u.pathname === '/api/appdetails') {
+    const ids = q.get('appids').split(',');
+    if (q.get('filters')) return json(Object.fromEntries(ids.map((id) => [id, steam[id] ? { success: true, data: { price_overview: priceOf(id) } } : { success: false }])));
+    const [id] = ids; const g = steam[id];
+    if (!g) return json({ [id]: { success: false } });
+    return json({ [id]: { success: true, data: {
+      name: g[0], steam_appid: Number(id), is_free: false, short_description: g[5].replace('&', '&amp;'),
+      header_image: `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${id}/header.jpg?t=1`,
+      genres: g[1].map((description, i) => ({ id: String(i), description })), developers: ['Studio'], price_overview: priceOf(id),
+      movies: [{ id: 5787, name: 'Trailer', thumbnail: 'https://shared.akamai.steamstatic.com/movie.jpg', hls_h264: 'https://video.akamai.steamstatic.com/store_trailers/x/hls_264_master.m3u8', highlight: true }],
+      release_date: { coming_soon: false, date: '18. Apr. 2011' },
+    } } });
+  }
+  if (u.pathname.includes('GetGameAchievements')) {
+    return json({ response: { achievements: [
+      { internal_name: 'ACH.WAKE_UP', localized_name: 'Weckruf', localized_desc: 'Überleben Sie die manuelle Überbrückung', icon: 'a.jpg', hidden: false, player_percent_unlocked: '92.6' },
+      { internal_name: 'ACH.PARTY', localized_name: 'Party für einen', localized_desc: 'Finden Sie den versteckten Raum, bevor der Fahrstuhl abfährt', icon: 'b.jpg', hidden: false, player_percent_unlocked: '8.1' },
+      { internal_name: 'ACH.SECRET', localized_name: 'Mondschein', localized_desc: '', icon: 'c.jpg', hidden: true, player_percent_unlocked: '55.0' },
+    ] } });
+  }
+  if (u.pathname.includes('GetSchemaForGame')) return json({ game: { availableGameStats: { achievements: [{ name: 'ACH.WAKE_UP', displayName: 'Weckruf', description: 'x', icon: 'http://a/b.jpg', hidden: 0 }] } } });
+  if (u.pathname.includes('GetGlobalAchievementPercentages')) return json({ achievementpercentages: { achievements: [{ name: 'ACH.WAKE_UP', percent: 92.6 }] } });
+  if (u.pathname.includes('GetPlayerAchievements')) return json({ playerstats: { success: true, achievements: [{ apiname: 'ACH.WAKE_UP', achieved: 1, unlocktime: 1700000000 }, { apiname: 'ACH.PARTY', achieved: 0, unlocktime: 0 }] } });
+  if (u.pathname.endsWith('API_GetConsoleIDs.php')) return json([{ ID: 1, Name: 'Genesis/Mega Drive' }, { ID: 3, Name: 'SNES/Super Famicom' }]);
+  if (u.pathname.endsWith('API_GetGameList.php')) return json([{ Title: 'Chrono Trigger', ID: 319, ConsoleID: 3, ConsoleName: 'SNES/Super Famicom', ImageIcon: '/Images/1.png', NumAchievements: 3 }]);
+  if (/API_GetGame(Extended|InfoAndUserProgress)\.php$/.test(u.pathname)) {
+    if (q.get('y') === 'falsch') return json({ message: 'Unauthenticated.' }, 401);
+    const earned = q.get('u') ? { DateEarned: '2026-05-01 12:00:00' } : {};
+    const a = (ID, Title, Description, type, n, extra) => ({ ID, Title, Description, Points: 10, BadgeName: '0001', DisplayOrder: ID, NumAwarded: n, type, ...extra });
+    return json({ ID: 319, Title: 'Chrono Trigger', ConsoleName: 'SNES/Super Famicom', ImageBoxArt: '/Images/2.png', ImageIngame: '/Images/3.png', Genre: 'JRPG, Role-Playing Game', Developer: 'Square', Released: '1995-03-11', GuideURL: 'https://github.com/RetroAchievements/guides/wiki/Chrono-Trigger', NumDistinctPlayers: 200,
+      Achievements: { 2: a(2, 'Freispruch', 'Werde im Prozess für unschuldig erklärt', 'missable', 90), 1: a(1, 'Guten Morgen, Crono', 'Besuche das Millennium-Fest', 'progression', 180, earned), 3: a(3, 'Lavos', 'Besiege Lavos', 'win_condition', 60) } });
+  }
+  if (u.hostname === 'de.wikipedia.org') return json({ query: { pages: {
+    1: { title: 'Chrono Cross', extract: 'Chrono Cross ist ein Computer-Rollenspiel.' },
+    2: { title: 'Chrono Trigger', extract: 'Chrono Trigger ist ein Computer-Rollenspiel von Square aus dem Jahr 1995.' } } } });
+  return json({}, 404);
+}

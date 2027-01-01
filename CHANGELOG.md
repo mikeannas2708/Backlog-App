@@ -1,0 +1,21 @@
+# Patch Notes
+
+Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
+
+## 1.2.0 (2027-01-01)
+
+- Neu: Diese Patch Notes. Nach einem Update weist dich die App einmal darauf hin.
+
+## 1.1.0 (2027-01-01)
+
+- Neu: Die Registrierung lässt sich mit einem Einladungscode schützen.
+- Neu: Auf der Seite „Freunde“ kannst du einen Einladungslink kopieren.
+
+## 1.0.0 (2027-01-01)
+
+- Neu: Bibliothek mit Backlog, aktuellen, durchgespielten und abgebrochenen Spielen.
+- Neu: Bewertung mit bis zu fünf Sternen in halben Schritten.
+- Neu: Detailseite mit Cover, Beschreibung, Tags, Trailer, Guides und Notizen.
+- Neu: Achievements von Steam und RetroAchievements mit hervorgehobenen verpassbaren Achievements.
+- Neu: Freunde, geteilte Listen und Spielempfehlungen.
+- Neu: Wishlist mit aktuellen Steam-Angeboten.

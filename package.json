@@ -1,0 +1,33 @@
+{
+  "name": "speicherstand",
+  "version": "1.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Videospiel-Backlog mit Bewertungen, Achievements, Freunden und Wishlist",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server/index.js",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
+    "passwort": "node --disable-warning=ExperimentalWarning scripts/passwort.js"
+  },
+  "dependencies": {
+    "express": "^5.3.0"
+  },
+  "devDependencies": {
+    "@fontsource-variable/archivo": "^6.0.3",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "hls.js": "^1.7.5",
+    "lucide-react": "^1.98.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.8",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

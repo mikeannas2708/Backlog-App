@@ -1,0 +1,78 @@
+import '@fontsource-variable/archivo/wdth.css';
+import './style.css';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { BrowserRouter, Link, Navigate, NavLink, Outlet, Route, Routes, useLocation } from 'react-router-dom';
+import { Library, Plus, Settings, Tag, Users } from 'lucide-react';
+import { api, ApiError, type Me } from './api';
+import { Auth } from './pages/Auth';
+import { LibraryPage } from './pages/Library';
+import { AddPage } from './pages/Add';
+import { GamePage } from './pages/Game';
+import { WishlistPage } from './pages/Wishlist';
+import { FriendPage, FriendsPage } from './pages/Friends';
+import { SettingsPage } from './pages/Settings';
+import { NewsPage } from './pages/News';
+import { current, hasNews } from './changelog';
+import { ErrorNote, Loading } from './ui';
+
+type Ctx = { me: Me; refresh: () => Promise<void>; signOut: () => void; say: (text: string) => void };
+const AppCtx = createContext<Ctx>(null!);
+export const useApp = () => useContext(AppCtx);
+
+const Mark = () => <img src="/icon.svg" alt="" width="26" height="26" />;
+
+function Shell({ news }: { news: boolean }) {
+  const { me } = useApp();
+  const { pathname } = useLocation();
+  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+  const social = me.badges.recommendations + me.badges.requests;
+  const badge = (n: number, what: string) => n > 0 && <b className="badge" aria-label={`${n} ${what}`}>{n}</b>;
+  return <>
+    <header className="top"><div className="top-in">
+      <NavLink to="/" className="brand"><Mark />Speicherstand</NavLink>
+      <nav aria-label="Hauptmenü">
+        <NavLink to="/" end><Library size={20} /><span>Bibliothek</span></NavLink>
+        <NavLink to="/wishlist"><Tag size={20} /><span>Wishlist</span>{badge(me.badges.deals, 'Angebote')}</NavLink>
+        <NavLink to="/hinzufuegen" className="nav-add"><Plus size={20} /><span>Hinzufügen</span></NavLink>
+        <NavLink to="/freunde"><Users size={20} /><span>Freunde</span>{badge(social, 'Neuigkeiten')}</NavLink>
+        <NavLink to="/einstellungen"><Settings size={20} /><span>Konto</span></NavLink>
+      </nav>
+    </div></header>
+    <main>{news && <p className="news"><span>Version {current} ist da.</span><Link to="/neuigkeiten">Was ist neu?</Link></p>}<Outlet /></main>
+    <footer><Link to="/neuigkeiten">Version {current}, Neuigkeiten</Link></footer>
+  </>;
+}
+
+function App() {
+  const [me, setMe] = useState<Me | null | undefined>(undefined);
+  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState('');
+  const timer = useRef(0);
+  const say = useCallback((t: string) => { setToast(t); clearTimeout(timer.current); timer.current = window.setTimeout(() => setToast(''), 4000); }, []);
+  const refresh = useCallback(async () => {
+    try { setMe(await api<Me>('GET', '/me')); setError(null); }
+    catch (e) { if ((e as ApiError).status === 401) setMe(null); else setError((e as Error).message); }
+  }, []);
+  useEffect(() => { refresh(); const out = () => setMe(null); window.addEventListener('abgemeldet', out); return () => window.removeEventListener('abgemeldet', out); }, [refresh]);
+  const [news, setNews] = useState(hasNews);
+  const seen = useCallback(() => setNews(false), []);
+  const signOut = () => setMe(null);
+
+  let view;
+  if (me === undefined) view = <main>{error ? <ErrorNote text={error} retry={refresh} /> : <Loading />}</main>;
+  else if (!me) view = <Routes><Route path="/registrieren" element={<Auth mode="register" done={refresh} />} /><Route path="*" element={<Auth mode="login" done={refresh} />} /></Routes>;
+  else view = <AppCtx.Provider value={{ me, refresh, signOut, say }}><Routes><Route element={<Shell news={news} />}>
+    <Route index element={<LibraryPage />} />
+    <Route path="wishlist" element={<WishlistPage />} />
+    <Route path="hinzufuegen" element={<AddPage />} />
+    <Route path="spiel/:id" element={<GamePage />} />
+    <Route path="freunde" element={<FriendsPage />} />
+    <Route path="freunde/:id" element={<FriendPage />} />
+    <Route path="einstellungen" element={<SettingsPage />} />
+    <Route path="neuigkeiten" element={<NewsPage seen={seen} />} />
+    <Route path="*" element={<Navigate to="/" replace />} />
+  </Route></Routes></AppCtx.Provider>;
+  return <>{view}<div className="toast" role="status" data-on={!!toast}>{toast}</div></>;
+}
+createRoot(document.getElementById('root')!).render(<BrowserRouter><App /></BrowserRouter>);
