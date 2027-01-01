@@ -12,6 +12,7 @@ import { GamePage } from './pages/Game';
 import { WishlistPage } from './pages/Wishlist';
 import { FriendPage, FriendsPage } from './pages/Friends';
 import { SettingsPage } from './pages/Settings';
+import { finishSteam } from './steam';
 import { NewsPage } from './pages/News';
 import { current, hasNews } from './changelog';
 import { Dialog, ErrorNote, Loading } from './ui';
@@ -59,9 +60,12 @@ function App() {
   const say = useCallback((t: string) => { setToast(t); clearTimeout(timer.current); timer.current = window.setTimeout(() => setToast(''), 4000); }, []);
   const refresh = useCallback(async () => {
     if (!session.get()) { setMe(null); return; }
-    try { setMe(await api<Me>('GET', '/me')); setError(null); }
+    try {
+      const steam = await finishSteam(); if (steam) say(steam);
+      setMe(await api<Me>('GET', '/me')); setError(null);
+    }
     catch (e) { if ((e as ApiError).status === 401) setMe(null); else setError((e as Error).message); }
-  }, []);
+  }, [say]);
   useEffect(() => { refresh(); const out = () => setMe(null); window.addEventListener('abgemeldet', out); return () => window.removeEventListener('abgemeldet', out); }, [refresh]);
   const [news, setNews] = useState(hasNews);
   const seen = useCallback(() => setNews(false), []);

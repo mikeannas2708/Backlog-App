@@ -8,7 +8,7 @@ const priceOf = (id) => ({ currency: 'EUR', initial: steam[id][2], final: steam[
 export const calls = [];
 export const state = { down: false };
 
-export async function fakeFetch(url) {
+export async function fakeFetch(url, init) {
   const u = new URL(url); calls.push(u.href);
   const json = (d, status = 200) => new Response(JSON.stringify(d), { status });
   const q = u.searchParams;
@@ -40,6 +40,18 @@ export async function fakeFetch(url) {
   if (u.pathname.includes('GetSchemaForGame')) return json({ game: { availableGameStats: { achievements: [{ name: 'ACH.WAKE_UP', displayName: 'Weckruf', description: 'x', icon: 'http://a/b.jpg', hidden: 0 }] } } });
   if (u.pathname.includes('GetGlobalAchievementPercentages')) return json({ achievementpercentages: { achievements: [{ name: 'ACH.WAKE_UP', percent: 92.6 }] } });
   if (u.pathname.includes('GetPlayerAchievements')) return json({ playerstats: { success: true, achievements: [{ apiname: 'ACH.WAKE_UP', achieved: 1, unlocktime: 1700000000 }, { apiname: 'ACH.PARTY', achieved: 0, unlocktime: 0 }] } });
+  if (u.hostname === 'steamcommunity.com') {
+    if (u.pathname === '/openid/login') return new Response(`ns:http://specs.openid.net/auth/2.0\nis_valid:${new URLSearchParams(init.body).get('openid.sig') === 'echt'}\n`);
+    const [, steamid, appid] = u.pathname.match(/^\/profiles\/(\d+)\/stats\/(\d+)\//);
+    if (steamid.endsWith('9')) return new Response('<html>Profil</html>');
+    const open = !steamid.endsWith('0');
+    const query = (kind, data) => ({ queryKey: ['achievements', Number(appid), ...kind], state: { data, status: 'success' } });
+    const queries = [
+      query(['user_achievements', steamid], { achievements: open ? { 1: { internal_key: 1, unlocked: true, unlock_time: 1700000000 }, 2: { internal_key: 2, unlocked: false, progress: 3 } } : {}, groups: open ? { 0: { groupid: 0 } } : {} }),
+      query(['schema_v2'], { groups: [{ id: 0, achievements: [{ internal_key: 1, api_name: 'ACH.WAKE_UP' }, { internal_key: 2, api_name: 'ACH.PARTY' }] }] }),
+    ];
+    return new Response(`<script type="application/json" id="valve-ssr-data" nonce="x">${JSON.stringify({ renderContext: { queryData: JSON.stringify({ queries }) } })}</script>`);
+  }
   if (u.pathname.endsWith('API_GetConsoleIDs.php')) return json([{ ID: 1, Name: 'Genesis/Mega Drive' }, { ID: 3, Name: 'SNES/Super Famicom' }]);
   if (u.pathname.endsWith('API_GetGameList.php')) return json([{ Title: 'Chrono Trigger', ID: 319, ConsoleID: 3, ConsoleName: 'SNES/Super Famicom', ImageIcon: '/Images/1.png', NumAchievements: 3 }]);
   if (/API_GetGame(Extended|InfoAndUserProgress)\.php$/.test(u.pathname)) {

@@ -8,6 +8,9 @@ const HOUR = 3600e3;
 const STATUSES = ['backlog', 'playing', 'done', 'dropped', 'wishlist'];
 const SHARE_FLAG = { backlog: 'share_backlog', playing: 'share_backlog', done: 'share_done', dropped: 'share_done', wishlist: 'share_wishlist' };
 
+/** Nur Steam-Anmeldungen, die für diese Seite ausgestellt wurden, zählen. */
+const OWN_SITE = /^(https:\/\/mikeannas2708\.github\.io\/Backlog-App\/|http:\/\/localhost:\d+\/)/i;
+
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
 const fail = (status, message) => { throw new HttpError(status, message); };
 
@@ -192,6 +195,19 @@ export function createApp({ db, sources, config }) {
     }
     for (const [col, v] of Object.entries(set)) await db.run(`UPDATE app.users SET ${col} = ? WHERE id = ?`, v, u.id);
     res.json(publicUser(await db.get('SELECT * FROM app.users WHERE id = ?', u.id)));
+  });
+
+  /** Rückkehr von der Steam-Anmeldung (OpenID). Steam bestätigt damit nur die Steam-ID, ein Passwort sieht die App nie. */
+  api.post('/me/steam', async (req, res) => {
+    const params = {};
+    for (const [k, v] of Object.entries(req.body?.params ?? {})) if (/^openid\.[a-z_]+$/.test(k) && typeof v === 'string') params[k] = v.slice(0, 2000);
+    const signed = (params['openid.signed'] ?? '').split(',');
+    const id = params['openid.claimed_id']?.match(/^https:\/\/steamcommunity\.com\/openid\/id\/(7656\d{13})$/)?.[1];
+    const plausible = id && params['openid.mode'] === 'id_res' && params['openid.op_endpoint'] === 'https://steamcommunity.com/openid/login'
+      && ['claimed_id', 'return_to', 'op_endpoint'].every((k) => signed.includes(k)) && OWN_SITE.test(params['openid.return_to'] ?? '');
+    if (!plausible || !await sources.steamVerify(params)) fail(400, 'Steam hat die Anmeldung nicht bestätigt. Versuche es noch einmal.');
+    await db.run('UPDATE app.users SET steam_id = ? WHERE id = ?', id, req.user.id);
+    res.json({ ok: true });
   });
 
   const confirmPassword = async (req) => {
@@ -442,9 +458,12 @@ export function createApp({ db, sources, config }) {
         try { items = await sources.steamAchievements(g.ext_id, key); await storeAchievements(g.id, items); }
         catch (e) { problem = e.message; }
       }
-      if (key && u.steam_id && items?.length) {
-        try { unlocked = await cached(`st:${u.id}:${g.id}:${u.steam_id}`, 5 * 60e3, () => sources.steamUnlocked(g.ext_id, key, u.steam_id)); progress = 'ok'; }
-        catch { progress = 'failed'; }
+      if (u.steam_id && items?.length) {
+        try {
+          unlocked = await cached(`st:${u.id}:${g.id}:${u.steam_id}:${!!key}`, 10 * 60e3,
+            () => (key ? sources.steamUnlocked(g.ext_id, key, u.steam_id) : sources.steamUnlockedPublic(g.ext_id, u.steam_id)));
+          progress = unlocked ? 'ok' : 'private';
+        } catch { progress = 'failed'; }
       }
     }
     if (!items) return res.json({ state: 'unavailable', message: problem, items: [] });

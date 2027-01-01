@@ -4,6 +4,7 @@ export class SourceError extends Error {}
 
 const STORE = 'https://store.steampowered.com';
 const API = 'https://api.steampowered.com';
+const COMMUNITY = 'https://steamcommunity.com';
 const RA = 'https://retroachievements.org/API';
 const RA_MEDIA = 'https://media.retroachievements.org';
 const STEAM_ASSETS = 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps';
@@ -95,6 +96,40 @@ export function makeSources({ fetch = globalThis.fetch, cc = 'de', lang = 'germa
     async steamUnlocked(appid, key, steamid) {
       const d = await getJson(`${API}/ISteamUserStats/GetPlayerAchievements/v1/?${new URLSearchParams({ key, steamid, appid })}`, 'Steam');
       return new Map((d.playerstats?.achievements ?? []).filter((a) => a.achieved).map((a) => [a.apiname, a.unlocktime * 1000 || null]));
+    },
+
+    /**
+     * Fortschritt ohne API-Schlüssel: Die öffentliche Achievement-Seite eines Profils enthält ihre Daten als JSON.
+     * Liefert null, wenn Steam nichts zeigt, also bei privaten Spieldetails oder wenn das Spiel nicht in der Bibliothek ist.
+     */
+    async steamUnlockedPublic(appid, steamid) {
+      let res; let html;
+      try {
+        res = await fetch(`${COMMUNITY}/profiles/${steamid}/stats/${appid}/achievements/?l=english`, { signal: AbortSignal.timeout(12000), headers: { 'User-Agent': 'Speicherstand/1.0' } });
+        html = await res.text();
+      } catch { throw new SourceError('Steam ist gerade nicht erreichbar.'); }
+      if (!res.ok) throw new SourceError(`Steam hat mit Fehler ${res.status} geantwortet.`);
+      const json = html.match(/<script type="application\/json" id="valve-ssr-data"[^>]*>([\s\S]*?)<\/script>/)?.[1];
+      if (!json) return null;
+      const query = (kind) => queries.find((q) => q.queryKey?.[0] === 'achievements' && String(q.queryKey[1]) === String(appid) && kind.includes(q.queryKey[2]))?.state?.data;
+      let queries;
+      try { queries = JSON.parse(JSON.parse(json).renderContext.queryData).queries; } catch { throw new SourceError('Steam hat seine Profilseite geändert.'); }
+      const user = query(['user_achievements']); const schema = query(['schema', 'schema_v2']);
+      if (!user || !schema) return null;
+      if (!Object.keys(user.achievements ?? {}).length && !Object.keys(user.groups ?? {}).length) return null;
+      const names = new Map(schema.groups.flatMap((g) => g.achievements).map((a) => [String(a.internal_key), a.api_name]));
+      return new Map(Object.entries(user.achievements ?? {}).filter(([k, a]) => a.unlocked && names.has(k)).map(([k, a]) => [names.get(k), a.unlock_time * 1000 || null]));
+    },
+
+    /** Fragt Steam, ob die Anmeldung echt ist. Jede Bestätigung gilt bei Steam nur einmal. */
+    async steamVerify(params) {
+      try {
+        const res = await fetch(`${COMMUNITY}/openid/login`, {
+          method: 'POST', signal: AbortSignal.timeout(12000), headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'Speicherstand/1.0' },
+          body: new URLSearchParams({ ...params, 'openid.mode': 'check_authentication' }).toString(),
+        });
+        return res.ok && /^is_valid:true$/m.test(await res.text());
+      } catch { throw new SourceError('Steam ist gerade nicht erreichbar.'); }
     },
 
     async steamResolve(name, key) {

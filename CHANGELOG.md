@@ -2,6 +2,11 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.5.0 (2027-01-01)
+
+- Neu: „Mit Steam verbinden“ im Konto. Dein Achievement-Fortschritt erscheint damit ohne API-Schlüssel.
+- Besser: Fehlt der Fortschritt, erklärt die App jetzt, woran es liegt.
+
 ## 1.4.0 (2027-01-01)
 
 - Neu: „Passwort vergessen?“ auf der Anmeldeseite. Du setzt dein Passwort mit einem persönlichen Notfallcode zurück.

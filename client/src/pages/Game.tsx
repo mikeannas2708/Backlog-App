@@ -102,7 +102,7 @@ function Guides({ guides, entry, patch }: { guides: Guide[]; entry: Entry | null
   </section>;
 }
 
-type AchData = { state: 'ok' | 'none' | 'needs_ra_key' | 'unavailable'; progress?: 'ok' | 'not_connected' | 'failed'; message?: string; items: Achievement[] };
+type AchData = { state: 'ok' | 'none' | 'needs_ra_key' | 'unavailable'; progress?: 'ok' | 'not_connected' | 'private' | 'failed'; message?: string; items: Achievement[] };
 const isMiss = (a: Achievement) => a.missable.official || a.missable.mine || a.missable.friends.length > 0;
 function Achievements({ game }: { game: Game }) {
   const { data, error, reload, setData } = useLoad<AchData>(`/games/${game.id}/achievements`);
@@ -124,7 +124,10 @@ function Achievements({ game }: { game: Game }) {
       .sort((a, b) => Number(isMiss(b) && !b.unlocked) - Number(isMiss(a) && !a.unlocked));
     return <>
       {data.progress === 'ok' ? <div className="progress"><progress max={data.items.length} value={got} aria-label="Fortschritt" /><span>{got} von {data.items.length} freigeschaltet</span></div>
-        : <p className="muted">{data.progress === 'failed' ? 'Dein Fortschritt ist gerade nicht abrufbar. Ist dein Profil öffentlich?' : <>Verbinde dein Profil im <Link to="/einstellungen">Konto</Link>, um deinen Fortschritt zu sehen.</>}</p>}
+        : <p className="muted">{data.progress === 'failed' ? <>Dein Fortschritt ist gerade nicht abrufbar. <button className="link" onClick={reload}>Noch einmal versuchen</button></>
+          : data.progress === 'private' ? <>Steam zeigt für dieses Spiel keinen Fortschritt. Entweder ist es nicht in deiner Steam-Bibliothek, oder deine Spieldetails sind privat. Das änderst du in deinen <a href="https://steamcommunity.com/my/edit/settings" target="_blank" rel="noreferrer">Steam-Datenschutzeinstellungen</a>.</>
+          : game.source === 'steam' ? <><Link to="/einstellungen">Verbinde dein Steam-Konto</Link>, um deinen Fortschritt zu sehen.</>
+            : <>Trage deinen Nutzernamen im <Link to="/einstellungen">Konto</Link> ein, um deinen Fortschritt zu sehen.</>}</p>}
       {game.source === 'steam' && miss.length === 0 && <p className="hint"><TriangleAlert size={16} />Steam verrät nicht, welche Achievements verpassbar sind. Markiere sie hier selbst, deine Freunde sehen die Markierung auch.</p>}
       <div className="tabs small"><button aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>Alle<span className="count">{data.items.length}</span></button>
         {data.progress === 'ok' && <button aria-pressed={filter === 'open'} onClick={() => setFilter('open')}>Offen<span className="count">{data.items.length - got}</span></button>}

@@ -89,6 +89,25 @@ test('Steam-Achievements: verpassbar markieren, Freunde sehen die Markierung', a
   assert.equal(p.progress, 'ok'); assert.equal(p.items[0].unlocked, true); assert.equal(p.items[1].unlocked, false);
 });
 
+test('Steam verbinden ohne Schlüssel: nur bestätigte Anmeldungen, privates Profil wird erkannt', async () => {
+  const c = await user();
+  const id = await add(c, { source: 'steam', extId: '620', status: 'playing' });
+  const params = (steamid, more) => ({ params: {
+    'openid.mode': 'id_res', 'openid.op_endpoint': 'https://steamcommunity.com/openid/login', 'openid.claimed_id': `https://steamcommunity.com/openid/id/${steamid}`,
+    'openid.return_to': 'https://mikeannas2708.github.io/Backlog-App/?steam=1', 'openid.signed': 'signed,op_endpoint,claimed_id,identity,return_to,response_nonce,assoc_handle', 'openid.sig': 'echt', ...more } });
+  const good = '76561197960287931';
+  for (const more of [{ 'openid.sig': 'falsch' }, { 'openid.return_to': 'https://boese.example/' }, { 'openid.op_endpoint': 'https://boese.example/' }, { 'openid.signed': 'mode' }, { 'openid.claimed_id': `https://boese.example/${good}` }]) {
+    assert.equal((await c('POST', '/me/steam', params(good, more))).status, 400);
+  }
+  assert.equal((await c('POST', '/me/steam', params(good))).status, 200);
+  const ok = (await c('GET', `/games/${id}/achievements`)).body;
+  assert.equal(ok.progress, 'ok'); assert.deepEqual(ok.items.map((i) => i.unlocked), [true, false, false]); assert.equal(ok.items[0].unlockedAt, 1700000000000);
+  for (const hidden of ['76561197960287930', '76561197960287939']) {
+    await c('POST', '/me/steam', params(hidden));
+    assert.equal((await c('GET', `/games/${id}/achievements`)).body.progress, 'private');
+  }
+});
+
 test('RetroAchievements: Schlüssel nötig, verpassbare offiziell markiert, Schlüssel bleibt geheim', async () => {
   const c = await user();
   assert.equal((await c('GET', '/search/ra/consoles')).status, 400);

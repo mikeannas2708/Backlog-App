@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { api } from '../api';
 import { useApp } from '../main';
+import { startSteam } from '../steam';
 import { Dialog, ErrorNote } from '../ui';
 
 function Form({ children, onSave, button = 'Speichern' }: { children: ReactNode; onSave: (d: Record<string, string>) => Promise<unknown>; button?: string }) {
@@ -18,15 +19,17 @@ export function SettingsPage() {
   const { me, signOut, refresh, showCode, say } = useApp(); const [del, setDel] = useState(false); const [error, setError] = useState<string | null>(null);
   const drop = async (field: string) => { try { await api('PATCH', '/me', { [field]: null }); await refresh(); } catch (e) { say((e as Error).message); } };
   const key = (has: boolean, field: string) => (has ? <small>Ein Schlüssel ist gespeichert. <button type="button" className="link" onClick={() => drop(field)}>Löschen</button></small> : null);
+  const disconnect = async () => { try { await api('PATCH', '/me', { steamId: '' }); await refresh(); } catch (e) { say((e as Error).message); } };
   const logout = async () => { try { await api('POST', '/logout', {}); signOut(); } catch (e) { say((e as Error).message); } };
   return <div className="narrow">
     <div className="title-row"><div><h1>{me.username}</h1><p className="muted">{me.email}</p></div><button onClick={logout}>Abmelden</button></div>
     <section><h2>RetroAchievements</h2><p>Nötig, um Retro-Spiele zu suchen. Den Schlüssel findest du in deinen <Ext href="https://retroachievements.org/settings">RetroAchievements-Einstellungen</Ext>.</p>
       <Form onSave={(d) => api('PATCH', '/me', d)}><label>Nutzername bei RetroAchievements<input name="raUser" defaultValue={me.raUser ?? ''} autoComplete="off" /></label>
         <label>API-Schlüssel<input name="raKey" type="password" autoComplete="off" placeholder={me.hasRaKey ? 'Unverändert lassen' : ''} />{key(me.hasRaKey, 'raKey')}</label></Form></section>
-    <section><h2>Steam</h2><p>Nur nötig, um deinen eigenen Achievement-Fortschritt zu sehen. Den Schlüssel gibt es kostenlos auf der <Ext href="https://steamcommunity.com/dev/apikey">Steam-Seite für API-Schlüssel</Ext>. Deine Spieldetails müssen auf Steam öffentlich sein.</p>
-      <Form onSave={(d) => api('PATCH', '/me', d)}><label>Steam-ID oder Profil-Link<input name="steamId" defaultValue={me.steamId ?? ''} autoComplete="off" /></label>
-        <label>API-Schlüssel<input name="steamKey" type="password" autoComplete="off" placeholder={me.hasSteamKey ? 'Unverändert lassen' : ''} />{key(me.hasSteamKey, 'steamKey')}</label></Form></section>
+    <section><h2>Steam</h2>
+      {me.steamId ? <><p>Verbunden mit <Ext href={`https://steamcommunity.com/profiles/${me.steamId}`}>deinem Steam-Profil</Ext>. Damit dein Fortschritt erscheint, müssen deine Spieldetails auf Steam <Ext href="https://steamcommunity.com/my/edit/settings">öffentlich sein</Ext>.</p><div><button onClick={disconnect}>Verbindung trennen</button></div></>
+        : <><p>Melde dich einmal bei Steam an, dann siehst du bei jedem Spiel, welche Achievements du schon hast. Dein Steam-Passwort gibst du nur bei Steam ein.</p><div><button className="primary" onClick={startSteam}>Mit Steam verbinden</button></div></>}
+      {me.hasSteamKey && <p>{key(true, 'steamKey')}</p>}</section>
     <section><h2>Passwort ändern</h2><Form button="Passwort ändern" onSave={(d) => api('POST', '/me/password', d)}><label>Aktuelles Passwort<input name="password" type="password" required autoComplete="current-password" /></label><label>Neues Passwort<input name="newPassword" type="password" required minLength={8} autoComplete="new-password" /></label></Form></section>
     <section><h2>Notfallcode</h2><p>{me.hasRecovery ? 'Mit deinem Notfallcode kannst du ein vergessenes Passwort zurücksetzen. Ein neuer Code macht den alten ungültig.' : 'Mit einem Notfallcode kannst du dein Passwort zurücksetzen, falls du es vergisst.'}</p>
       <Form button={me.hasRecovery ? 'Neuen Code erstellen' : 'Code erstellen'} onSave={async (d) => showCode((await api<{ recoveryCode: string }>('POST', '/me/recovery', d)).recoveryCode)}><label>Aktuelles Passwort<input name="password" type="password" required autoComplete="current-password" /></label></Form></section>
