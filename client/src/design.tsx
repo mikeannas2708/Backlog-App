@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { api, session } from './api';
 
 export const DESIGNS = [
@@ -20,9 +20,7 @@ export const useDesign = () => useSyncExternalStore((l) => { listeners.add(l); r
 const PICTURE = 'hintergrund'; type Picture = { version: string; image: string } | null;
 const read = (): Picture => { try { return JSON.parse(localStorage.getItem(PICTURE) ?? 'null'); } catch { return null; } };
 let picture = session.get() ? read() : null;
-/** Das Bild eines Freundes, solange dessen Profil offen ist. Es geht dem eigenen vor. */
-let visiting: string | null = null;
-const mark = () => document.documentElement.toggleAttribute('data-bild', !!(visiting ?? picture));
+const mark = () => document.documentElement.toggleAttribute('data-bild', !!picture);
 export function applyPicture(next: Picture) {
   picture = next; mark();
   try { if (next) localStorage.setItem(PICTURE, JSON.stringify(next)); else localStorage.removeItem(PICTURE); } catch { /* dann lädt es beim nächsten Öffnen neu */ }
@@ -36,15 +34,15 @@ export async function syncPicture(version: string | null) {
   const { image } = await api<{ image: string | null }>('GET', '/me/background'); applyPicture(image ? { version, image } : null);
 }
 export const usePicture = () => useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => picture);
-const seen = new Map<string, string>();
+/** Das Bild eines Freundes für den Kopf seines Profils. */
 export function useFriendPicture(id: string, version: string | null) {
+  const [image, setImage] = useState<string | null>(null);
   useEffect(() => {
-    if (!version) return;
-    let open = true; const key = `${id} ${version}`; const show = (image: string | null) => { visiting = image; mark(); listeners.forEach((l) => l()); };
-    const load = async () => { const image = seen.get(key) ?? (await api<{ image: string | null }>('GET', `/friends/${id}/background`)).image; if (!open || !image) return; seen.clear(); seen.set(key, image); show(image); };
-    load().catch(() => { /* Das Profil funktioniert auch ohne Bild. */ });
-    return () => { open = false; show(null); };
+    setImage(null); if (!version) return;
+    let open = true; api<{ image: string | null }>('GET', `/friends/${id}/background`).then((d) => { if (open) setImage(d.image); }).catch(() => { /* Das Profil funktioniert auch ohne Bild. */ });
+    return () => { open = false; };
   }, [id, version]);
+  return image;
 }
 const LONG = 1920; const LIMIT = 900000;
 /** Verkleinert das gewählte Bild im Browser. Aufnahmeort und andere Bilddaten fallen dabei weg. */
@@ -56,10 +54,9 @@ export async function shrink(file: File) {
   return image;
 }
 
-/** Der Hintergrund hinter dem ganzen Inhalt: das Bild des besuchten Profils, das eigene Bild oder die Szene des Neon-Designs. */
+/** Der Hintergrund hinter dem ganzen Inhalt: das eigene Bild oder die Szene des Neon-Designs. */
 export function Scene() {
-  const design = useDesign(); const own = usePicture(); const friend = useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => visiting);
-  const image = friend ?? own?.image;
-  if (image) return <div className="scene" aria-hidden="true"><img className="own-picture" src={image} alt="" /></div>;
+  const design = useDesign(); const own = usePicture();
+  if (own) return <div className="scene" aria-hidden="true"><img className="own-picture" src={own.image} alt="" /></div>;
   return design === 'neon' ? <div className="scene" aria-hidden="true"><i className="neon-sky" /><i className="neon-sun" /><i className="neon-floor" /><i className="neon-horizon" /></div> : null;
 }

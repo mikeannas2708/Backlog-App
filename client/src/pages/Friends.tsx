@@ -44,9 +44,9 @@ export function FriendPage() {
   const { id } = useParams(); const go = useNavigate(); const { refresh, say } = useApp(); const [ask, setAsk] = useState(false);
   const { data, error, reload, setData } = useLoad<ProfileData>(`/friends/${id}/entries`);
   useProgressSync(!!data, (renew) => setData((d) => ({ ...d, items: d.items.map(renew) })), id);
-  useFriendPicture(id!, data?.background ?? null);
+  const picture = useFriendPicture(id!, data?.background ?? null);
   if (!data) return error ? <ErrorNote text={error} retry={reload} /> : <Loading />;
   const end = async () => { try { await api('DELETE', `/friends/${id}`); refresh(); go('/freunde'); } catch (e) { setAsk(false); say((e as Error).message); } };
-  return <><Profile data={data} from={id} actions={<button className="danger" onClick={() => setAsk(true)}>Freundschaft beenden</button>} />
+  return <><Profile data={data} picture={picture} from={id} actions={<button className="danger" onClick={() => setAsk(true)}>Freundschaft beenden</button>} />
     {ask && <Dialog title="Freundschaft beenden?" onClose={() => setAsk(false)}><p>Ihr seht danach die Listen des anderen nicht mehr.</p><div className="actions"><button className="danger solid" onClick={end}>Beenden</button><button onClick={() => setAsk(false)}>Abbrechen</button></div></Dialog>}</>;
 }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type PointerEvent, type Re
 import { Link } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Heart, Pencil, Settings } from 'lucide-react';
 import { api, decimal, perfect, STATUS, useLoad, useProgressSync, type Item, type Me, type Status } from '../api';
+import { usePicture } from '../design';
 import { useApp } from '../main';
 import { Avatar, Dialog, Empty, ErrorNote, GameTile, Loading, Medal, Stars } from '../ui';
 import { GameList } from './Library';
@@ -34,7 +35,7 @@ function Shelf({ title, icon, items, from, className = '' }: { title: string; ic
 }
 
 /** Das eigene Profil und das von Freunden sehen gleich aus, nur die Knöpfe oben unterscheiden sich. */
-export function Profile({ data, from, actions }: { data: ProfileData; from?: string; actions: ReactNode }) {
+export function Profile({ data, picture, from, actions }: { data: ProfileData; picture?: string | null; from?: string; actions: ReactNode }) {
   const { share } = data;
   const games = data.items.filter((i) => i.entry.status !== 'wishlist');
   const medals = games.filter((i) => perfect(i.entry)).sort(byRating); const rated = games.filter((i) => i.entry.rating);
@@ -46,7 +47,7 @@ export function Profile({ data, from, actions }: { data: ProfileData; from?: str
   ];
   const tabs: Status[] = [...(share.done ? ['done'] as const : []), ...(share.backlog ? ['playing', 'backlog'] as const : []), ...(share.wishlist ? ['wishlist'] as const : []), ...(share.done ? ['dropped'] as const : [])];
   return <>
-    <header className="profile"><Avatar name={data.username} image={data.avatar} />
+    <header className={`profile ${picture ? 'pictured' : ''}`}>{picture && <img className="profile-picture" src={picture} alt="" />}<Avatar name={data.username} image={data.avatar} />
       <div className="grow"><h1>{data.username}</h1><p className="muted">Dabei seit {new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' }).format(data.since)}</p>{data.bio && <p className="bio">{data.bio}</p>}</div>
       <div className="actions">{actions}</div></header>
     {tabs.length > 0 && <dl className="stats">{stats.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
@@ -108,11 +109,11 @@ function EditProfile({ data, close, saved }: { data: ProfileData; close: () => v
 }
 
 export function ProfilePage() {
-  const { refresh, say } = useApp(); const [edit, setEdit] = useState(false);
+  const { refresh, say } = useApp(); const [edit, setEdit] = useState(false); const own = usePicture();
   const { data, error, reload, setData } = useLoad<ProfileData>('/profile');
   useProgressSync(!!data, (renew) => setData((d) => ({ ...d, items: d.items.map(renew) })));
   if (!data) return error ? <ErrorNote text={error} retry={reload} /> : <Loading />;
-  return <><Profile data={data} actions={<><button onClick={() => setEdit(true)}><Pencil size={16} />Profil bearbeiten</button><Link className="button account-button" to="/einstellungen"><Settings size={16} />Konto</Link></>} />
+  return <><Profile data={data} picture={own?.image} actions={<><button onClick={() => setEdit(true)}><Pencil size={16} />Profil bearbeiten</button><Link className="button account-button" to="/einstellungen"><Settings size={16} />Konto</Link></>} />
     <p className="muted">So sehen Freunde dein Profil. Welche Listen du teilst, stellst du unter <Link to="/freunde">Freunde</Link> ein.</p>
     {edit && <EditProfile data={data} close={() => setEdit(false)} saved={async () => { await reload(); refresh(); setEdit(false); say('Gespeichert'); }} />}</>;
 }

@@ -2,6 +2,10 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.37.0 (2027-01-01)
+
+- Auf Profilen steht das Hintergrundbild jetzt im Feld mit Name und Profilbild. Der Rest der Seite behält dein eigenes Design.
+
 ## 1.36.0 (2027-01-01)
 
 - Hat jemand ein eigenes Hintergrundbild, erscheint es jetzt auch auf dem Profil. Freunde sehen es, solange sie das Profil geöffnet haben.
