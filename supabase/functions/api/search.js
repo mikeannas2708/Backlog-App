@@ -18,12 +18,12 @@ export function mergeHits(term, { igdb = [], steam = [], ra = [] }) {
       usedRa.add(r.id); covered = covered.concat(ids); options.push(raOption(r));
     }
     options.push(...g.platforms.filter((p) => !covered.includes(p.id)).map((p) => ({ source: 'igdb', extId: `${g.id}-${p.id}`, name: p.name })));
-    return { title: g.title, cover: g.cover, year: g.year, options, known: g.known };
+    const other = steam.find((s) => s.extId === options[0].extId)?.cover ?? ra.find((x) => String(x.id) === options[0].extId)?.icon ?? null;
+    return { title: g.title, cover: g.cover ?? other, year: g.year, options, known: g.known, names: g.names };
   });
-  for (const s of steam) if (!usedSteam.has(s.extId)) rows.push({ title: s.title, cover: s.cover, year: null, options: [{ source: 'steam', extId: s.extId, name: 'PC (Steam)' }], known: 0 });
+  for (const s of steam) if (!usedSteam.has(s.extId) && !/\b(soundtrack|artbook|demo)\b/i.test(s.title)) rows.push({ title: s.title, cover: s.cover, year: null, options: [{ source: 'steam', extId: s.extId, name: 'PC (Steam)' }], known: 0 });
   for (const r of ra) if (!usedRa.has(r.id)) rows.push({ title: r.title, cover: r.icon, year: null, options: [raOption(r)], known: 0 });
-  const fit = (x) => { const t = norm(x.title); return t === want ? 3 : t.startsWith(`${want} `) ? 2 : ` ${t}`.includes(` ${want}`) ? 1 : 0; };
-  // Gleicher Name zuerst, danach die bekannten Spiele, deren Name den Suchbegriff enthält.
-  const rank = (x) => (fit(x) === 3 ? 2 : fit(x) ? 1 : 0);
-  return rows.map((x, i) => ({ x, i })).sort((a, b) => rank(b.x) - rank(a.x) || b.x.known - a.x.known || a.i - b.i).slice(0, 40).map(({ x: { known, ...x } }) => x);
+  // Bekannte Spiele mit genau diesem Namen zuerst, danach alle, in deren Namen oder Zweitnamen („GTA V“) der Suchbegriff vorkommt.
+  const rank = (x) => { const names = x.names ?? [norm(x.title)]; return names[0] === want && x.known >= 20 ? 2 : names.some((n) => ` ${n}`.includes(` ${want}`)) ? 1 : 0; };
+  return rows.map((x, i) => ({ x, i })).sort((a, b) => rank(b.x) - rank(a.x) || b.x.known - a.x.known || a.i - b.i).slice(0, 40).map(({ x: { known, names, ...x } }) => x);
 }

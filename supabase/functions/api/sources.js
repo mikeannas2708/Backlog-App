@@ -92,7 +92,7 @@ export function makeSources({ igdb, fetch = globalThis.fetch, cc = 'de', lang = 
 
     /** Bekannte Spiele, deren Name den Suchbegriff enthält, und dazu die Treffer der unscharfen Suche. */
     async igdbSearch(term) {
-      const clean = term.replace(/["\\;*]/g, ' ').replace(/\s+/g, ' ').trim(); if (!clean) return [];
+      const clean = term.replace(/["\\;*]/g, ' ').replace(/\s+/g, ' ').trim().replace(/pokemon/gi, 'Pokémon'); if (!clean) return []; // IGDB unterscheidet e und é
       const ask = (head, where, tail) => askIgdb(`${head}fields name,alternative_names.name,cover.image_id,platforms,game_type,first_release_date,total_rating_count,external_games.uid,external_games.external_game_source; where platforms = (${[...PLATFORMS.keys()]}) & version_parent = null${where}; ${tail}limit 40;`);
       const lists = await Promise.all([ask('', ` & name ~ *"${clean}"* & total_rating_count > 0`, 'sort total_rating_count desc; '), ask(`search "${clean}"; `, '', '')]);
       const all = new Map(lists.flat().map((g) => [g.id, g]));
