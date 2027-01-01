@@ -3,7 +3,7 @@ import './style.css';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HashRouter, Link, Navigate, NavLink, Outlet, Route, Routes, useLocation } from 'react-router-dom';
-import { Library, Plus, Settings, Tag, Users } from 'lucide-react';
+import { Library, Plus, Settings, Tag, Users, X } from 'lucide-react';
 import { api, ApiError, session, type Me } from './api';
 import { Auth } from './pages/Auth';
 import { ImportPage } from './pages/Import';
@@ -29,6 +29,9 @@ function Shell({ news, code, closeCode }: { news: boolean; code: string | null; 
   const { me } = useApp();
   const { pathname } = useLocation();
   useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+  const hintKey = `notfallcode-hinweis-zu-${me.id}`;
+  const [hint, setHint] = useState(() => { try { return !localStorage.getItem(hintKey); } catch { return true; } });
+  const closeHint = () => { setHint(false); try { localStorage.setItem(hintKey, '1'); } catch { /* dann gilt es nur bis zum Neuladen */ } };
   const social = me.badges.recommendations + me.badges.requests;
   const badge = (n: number, what: string) => n > 0 && <b className="badge" aria-label={`${n} ${what}`}>{n}</b>;
   return <>
@@ -43,7 +46,7 @@ function Shell({ news, code, closeCode }: { news: boolean; code: string | null; 
       </nav>
     </div></header>
     <main>{news && <p className="news"><span>Version {current} ist da.</span><Link to="/neuigkeiten">Was ist neu?</Link></p>}
-      {!me.hasRecovery && !code && <p className="news"><span>Du hast noch keinen Notfallcode, falls du dein Passwort vergisst.</span><Link to="/einstellungen">Im Konto erstellen</Link></p>}<Outlet /></main>
+      {hint && !me.hasRecovery && !code && <p className="news closable"><span>Du hast noch keinen Notfallcode, falls du dein Passwort vergisst.</span><Link to="/einstellungen">Im Konto erstellen</Link><button className="icon" aria-label="Hinweis schließen" title="Hinweis schließen" onClick={closeHint}><X size={18} /></button></p>}<Outlet /></main>
     {code && <Dialog title="Dein Notfallcode" onClose={closeCode}>
       <p>Damit kannst du dein Passwort zurücksetzen, falls du es vergisst. Speichere ihn jetzt an einem sicheren Ort, denn er wird nur dieses eine Mal angezeigt.</p>
       <p className="code">{code}</p>

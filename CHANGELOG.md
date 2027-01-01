@@ -2,6 +2,10 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.10.2 (2027-01-01)
+
+- Besser: Der Hinweis auf den fehlenden Notfallcode lässt sich schließen.
+
 ## 1.10.1 (2027-01-01)
 
 - Besser: Wechselst du zwischen dem Fortschritt von dir und deinen Freunden, bleibt die Seite an derselben Stelle.
