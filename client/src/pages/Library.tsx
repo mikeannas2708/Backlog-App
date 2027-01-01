@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { LayoutGrid, List } from 'lucide-react';
+import { Check, LayoutGrid, List, Menu } from 'lucide-react';
 import { api, STATUS, useLoad, type Entry, type Item, type Status } from '../api';
 import { Feed, type FeedData } from './Feed';
 import { useApp } from '../main';
@@ -19,6 +19,25 @@ const SORT: Record<string, [string, (a: Item, b: Item) => number]> = {
 type View = 'kacheln' | 'liste';
 const VIEW_KEY = 'ansicht';
 const savedView = (): View => { try { return localStorage.getItem(VIEW_KEY) === 'liste' ? 'liste' : 'kacheln'; } catch { return 'kacheln'; } };
+
+/** Menü oben am Cover, mit dem ein Spiel in eine andere Liste wandert. */
+function MoveMenu({ item, busy, move }: { item: Item; busy: boolean; move: (to: Status) => void }) {
+  const [open, setOpen] = useState(false); const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const menu = box.current!.querySelector<HTMLElement>('.menu')!;
+    menu.scrollIntoView({ block: 'nearest' }); menu.querySelector<HTMLElement>('[aria-pressed=true]')?.focus({ preventScroll: true });
+    const outside = (e: Event) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); box.current?.querySelector('button')?.focus(); } };
+    document.addEventListener('pointerdown', outside); document.addEventListener('focusin', outside); document.addEventListener('keydown', key);
+    return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('focusin', outside); document.removeEventListener('keydown', key); };
+  }, [open]);
+  return <div className="cover-menu" ref={box}>
+    <button className="icon" aria-label={`Liste für ${item.game.title} ändern`} title="Liste ändern" aria-expanded={open} disabled={busy} onClick={() => setOpen(!open)}><Menu size={20} /></button>
+    {open && <div className="menu" role="group" aria-label="Liste wählen">{(Object.entries(STATUS) as [Status, string][]).map(([k, l]) =>
+      <button key={k} aria-pressed={k === item.entry.status} onClick={() => { setOpen(false); if (k !== item.entry.status) move(k); }}>{l}{k === item.entry.status && <Check size={16} />}</button>)}</div>}
+  </div>;
+}
 
 /** Mit onMove lässt sich die Liste eines Spiels gleich hier ändern, ohne seine Seite zu öffnen. */
 export function GameList({ items, tabs = TABS, base = true, from, onMove }: { items: Item[]; tabs?: Status[]; base?: boolean; from?: string; onMove?: (item: Item, to: Status) => Promise<void> }) {
@@ -51,7 +70,7 @@ export function GameList({ items, tabs = TABS, base = true, from, onMove }: { it
         <div className="grow"><strong>{game.title}</strong><span className="muted">{[game.platform, ...entry.tags.slice(0, 3)].filter(Boolean).join(', ')}</span></div></Link>
       {entry.rating ? <Stars value={entry.rating} /> : null}{picker(item)}</li>; })}</ul>
       : <ul className="grid">{shown.map((item) => { const { game, entry } = item; return <GameTile key={game.id} game={game} from={from}>
-      <div className="tile-meta">{entry.rating ? <Stars value={entry.rating} /> : <span className="muted">{game.platform ?? entry.tags[0] ?? ''}</span>}</div>{picker(item)}
+      <div className="tile-meta">{entry.rating ? <Stars value={entry.rating} /> : <span className="muted">{game.platform ?? entry.tags[0] ?? ''}</span>}</div>{onMove && <MoveMenu item={item} busy={moving.has(game.id)} move={(to) => move(item, to)} />}
     </GameTile>; })}</ul>
       : inTab.length ? <Empty title="Kein Treffer"><button onClick={() => setParams({ liste: tab }, { replace: true })}>Filter zurücksetzen</button></Empty>
         : <Empty title={base ? EMPTY[tab] : 'Diese Liste ist leer'}>{base && <Link className="button primary" to={`/hinzufuegen?liste=${tab}`}>Spiel hinzufügen</Link>}</Empty>}

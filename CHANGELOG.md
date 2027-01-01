@@ -2,6 +2,11 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.13.0 (2027-01-01)
+
+- Neu: In der Kachelansicht änderst du die Liste eines Spiels über das Menü oben rechts am Cover.
+- Besser: Alle Cover füllen jetzt den gleichen Rahmen, auch die von Retro-Spielen.
+
 ## 1.12.0 (2027-01-01)
 
 - Neu: In der Bibliothek und bei Freunden wechselst du zwischen Kachel- und Listenansicht. Die App merkt sich deine Wahl.
