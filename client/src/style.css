@@ -118,3 +118,4 @@ dialog { border: 0; border-radius: 14px; padding: 0; background: var(--bg); colo
 @media (min-width: 761px) and (max-width: 880px) { nav a svg { display: none; } .top-in { gap: 10px; } nav a { padding: 0 10px; } }
 .avatar { overflow: hidden; } .avatar img { width: 100%; height: 100%; object-fit: cover; } .avatar.small { width: 46px; height: 46px; font-size: 1.25rem; }
 .crop { display: grid; gap: 10px; justify-items: center; } .crop canvas { width: 220px; height: 220px; border-radius: 50%; cursor: grab; touch-action: none; } .crop canvas:active { cursor: grabbing; } .crop label { width: min(280px, 100%); } .crop input { padding: 0; accent-color: var(--berry); }
+@media (max-width: 560px) { .rows li:has(.platform) { flex-wrap: wrap; } .rows li:has(.platform) .grow { flex: 1 1 0; } .rows li:has(.platform) > button { width: 100%; } }
