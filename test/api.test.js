@@ -340,7 +340,9 @@ test('PlayStation und Switch: Suche je Konsole, Zugang erneuern, Spieldaten', as
   assert.deepEqual(hits.map((h) => h.title), ['Zelda']); assert.equal(hits[0].year, 2017); assert.match(hits[0].cover, /t_cover_small\/co3p2d\.jpg$/);
   assert.deepEqual(hits[0].options.map((o) => [o.source, o.extId, o.name]), [['igdb', '7346-508', 'Nintendo Switch 2'], ['igdb', '7346-130', 'Nintendo Switch'], ['igdb', '7346-41', 'Wii U']]);
   // Steam und Spieledatenbank ergeben einen Treffer, bei dem Steam den PC vertritt.
-  const portal = (await find('portal 2')).hits; assert.equal(portal.length, 1);
+  const portal = (await find('portal 2')).hits; assert.equal(portal.length, 1); assert.equal(portal[0].options[0].entry, null);
+  const mine = await add(c, { source: 'steam', extId: '620', status: 'playing' });
+  assert.deepEqual((await find('portal 2')).hits[0].options.map((o) => o.entry), [{ gameId: mine, status: 'playing' }, null]);
   assert.deepEqual(portal[0].options.map((o) => o.name), ['PC (Steam)', 'PlayStation 3']);
   // Ohne eigenen Schlüssel erscheinen Retro-Spiele ohne RetroAchievements.
   assert.ok((await find('chrono trigger')).hits[0].options.every((o) => o.source === 'igdb'));

@@ -426,7 +426,12 @@ export function createApp({ db, sources, config }) {
     await Promise.all(Object.entries(ask).map(async ([k, p]) => {
       try { found[k] = await p; } catch (e) { missing.push(names[k]); console.error('Suche:', k, e.message); }
     }));
-    res.json({ hits: mergeHits(term, found), missing });
+    const hits = mergeHits(term, found);
+    // Was schon in der Sammlung steht, zeigt die Suche mit seiner Liste.
+    const mine = new Map((await db.all(`SELECT g.source, g.ext_id, g.id, e.status FROM app.entries e JOIN app.games g ON g.id = e.game_id
+      WHERE e.user_id = ? AND g.source || ':' || g.ext_id IN (SELECT jsonb_array_elements_text(?::text::jsonb))`, req.user.id, JSON.stringify(hits.flatMap((h) => h.options.map((o) => `${o.source}:${o.extId}`))))).map((x) => [`${x.source}:${x.ext_id}`, { gameId: x.id, status: x.status }]));
+    for (const h of hits) for (const o of h.options) o.entry = mine.get(`${o.source}:${o.extId}`) ?? null;
+    res.json({ hits, missing });
   });
   /** Lädt die Spielelisten der Konsolen, eine je Aufruf, die bekannten zuerst. Die App ruft das auf, solange more gesetzt ist, und danach erst wieder nach einer Woche. */
   api.post('/search/prepare', async (req, res) => {

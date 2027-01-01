@@ -2,9 +2,15 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.23.0 (2027-01-01)
+
+- Neu: Beim Hinzufügen bleibst du in der Suche. Nach dem Hinzufügen kannst du die Liste direkt am Treffer ändern, ohne das Spiel zu öffnen.
+- Neu: Die App merkt sich die zuletzt gewählte Liste.
+- Neu: Spiele, die schon in deiner Sammlung stehen, erkennst du in der Suche an ihrer Liste.
+
 ## 1.22.1 (2027-01-01)
 
-- Neu: PC-Spiele zeigen jetzt auch den Preis bei GOG. Den günstigsten Preis aller offiziellen Shops ergänzt GG.deals, sobald der Zugang eingerichtet ist.
+- Neu: PC-Spiele zeigen jetzt auch den Preis bei GOG. Den günstigsten Preis aller offiziellen Shops ergänzt GG.deals.
 
 ## 1.22.0 (2027-01-01)
 

@@ -121,3 +121,5 @@ dialog { border: 0; border-radius: 14px; padding: 0; background: var(--bg); colo
 @media (max-width: 560px) { .rows li:has(.platform) { flex-wrap: wrap; } .rows li:has(.platform) .grow { flex: 1 1 0; } .rows li:has(.platform) > button { width: 100%; } }
 .best { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; } .rows li:has(details) { flex-wrap: wrap; } .rows li > details { width: 100%; } .rows .offers, .offers { display: grid; gap: 0; list-style: none; margin: 0; padding: 0; }
 .rows .offers li, .offers li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 2px 12px; padding: 8px 0; background: none; border-radius: 0; border-top: 1px solid var(--line); } .offers a { display: inline-flex; align-items: center; gap: 5px; } .store h2 { font-size: 1.1rem; margin: 0; }
+.in-list { display: flex; align-items: center; gap: 8px; color: var(--deal); } .in-list select { width: auto; }
+@media (max-width: 560px) { .rows li:has(.platform) > .in-list { width: 100%; } .rows li:has(.platform) > .in-list select { flex: 1; } }
