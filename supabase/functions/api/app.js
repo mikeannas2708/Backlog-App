@@ -441,7 +441,7 @@ export function createApp({ db, sources, config }) {
     const g = await gameFor(req.user, req.params.id); if (g.source === 'manual') return res.json({ options: [], missing: [] });
     const title = plainTitle(g.title).replace(/[™®©]/g, '').trim().slice(0, 100);
     // „Skyrim Special Edition“ führt die Spieledatenbank oft nur unter dem Namen ohne Zusatz.
-    const short = title.replace(/(\s*[-–:]\s*|\s+)(the\s+)?((game of the year|goty|definitive|complete|special|ultimate|deluxe|enhanced|gold|standard|legendary|anniversary)\s*)+(edition)?$/i, '').trim();
+    const short = title.replace(/(\s*[-–—:]\s*|\s+)(the\s+)?((remastered|remaster|game of the year|goty|definitive|complete|special|ultimate|deluxe|enhanced|gold|standard|legendary|anniversary)\s*)+(edition)?$/i, '').trim();
     const same = (o) => o.source === g.source && (o.extId === g.ext_id || (g.source === 'igdb' && o.extId.split('-')[0] === g.ext_id.split('-')[0]));
     const missing = new Set(); let options = [];
     for (const term of new Set([title, short])) {

@@ -2,6 +2,10 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.24.1 (2027-01-01)
+
+- Behoben: Beim Ändern der Plattform werden auch Spiele gefunden, die bei Steam „Remastered“ im Namen tragen.
+
 ## 1.24.0 (2027-01-01)
 
 - Neu: Filter in der Bibliothek und auf den Profilen: Bewertung, Achievements, Plattform, Tag und Lieblingsspiele, auch kombiniert.
