@@ -124,7 +124,7 @@ function Achievements({ game }: { game: Game }) {
       .sort((a, b) => Number(isMiss(b) && !b.unlocked) - Number(isMiss(a) && !a.unlocked));
     return <>
       {data.progress === 'ok' ? <div className="progress"><progress max={data.items.length} value={got} aria-label="Fortschritt" /><span>{got} von {data.items.length} freigeschaltet</span></div>
-        : <p className="muted">{data.progress === 'failed' ? <>Dein Fortschritt ist gerade nicht abrufbar. <button className="link" onClick={reload}>Noch einmal versuchen</button></>
+        : <p className="muted">{data.progress === 'failed' ? <>Dein Fortschritt ist gerade nicht abrufbar. {data.message} {game.source === 'ra' && <><Link to="/einstellungen">Zum Konto</Link> oder </>}<button className="link" onClick={reload}>noch einmal versuchen</button></>
           : data.progress === 'private' ? <>Steam zeigt für dieses Spiel keinen Fortschritt. Entweder ist es nicht in deiner Steam-Bibliothek, oder deine Spieldetails sind privat. Das änderst du in deinen <a href="https://steamcommunity.com/my/edit/settings" target="_blank" rel="noreferrer">Steam-Datenschutzeinstellungen</a>.</>
           : game.source === 'steam' ? <><Link to="/einstellungen">Verbinde dein Steam-Konto</Link>, um deinen Fortschritt zu sehen.</>
             : <>Trage deinen Nutzernamen im <Link to="/einstellungen">Konto</Link> ein, um deinen Fortschritt zu sehen.</>}</p>}

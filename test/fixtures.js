@@ -52,10 +52,12 @@ export async function fakeFetch(url, init) {
     ];
     return new Response(`<script type="application/json" id="valve-ssr-data" nonce="x">${JSON.stringify({ renderContext: { queryData: JSON.stringify({ queries }) } })}</script>`);
   }
+  if (u.pathname.startsWith('/API/') && q.get('y') === 'falsch') return json({ message: 'Unauthenticated.' }, 401);
+  if (u.pathname.startsWith('/API/') && q.get('u') === 'unbekannt') return json([], 404);
+  if (u.pathname.endsWith('API_GetUserProfile.php')) return json({ User: q.get('u') });
   if (u.pathname.endsWith('API_GetConsoleIDs.php')) return json([{ ID: 1, Name: 'Genesis/Mega Drive' }, { ID: 3, Name: 'SNES/Super Famicom' }]);
   if (u.pathname.endsWith('API_GetGameList.php')) return json([{ Title: 'Chrono Trigger', ID: 319, ConsoleID: 3, ConsoleName: 'SNES/Super Famicom', ImageIcon: '/Images/1.png', NumAchievements: 3 }]);
   if (/API_GetGame(Extended|InfoAndUserProgress)\.php$/.test(u.pathname)) {
-    if (q.get('y') === 'falsch') return json({ message: 'Unauthenticated.' }, 401);
     const earned = q.get('u') ? { DateEarned: '2026-05-01 12:00:00' } : {};
     const a = (ID, Title, Description, type, n, extra) => ({ ID, Title, Description, Points: 10, BadgeName: '0001', DisplayOrder: ID, NumAwarded: n, type, ...extra });
     return json({ ID: 319, Title: 'Chrono Trigger', ConsoleName: 'SNES/Super Famicom', ImageBoxArt: '/Images/2.png', ImageIngame: '/Images/3.png', Genre: 'JRPG, Role-Playing Game', Developer: 'Square', Released: '1995-03-11', GuideURL: 'https://github.com/RetroAchievements/guides/wiki/Chrono-Trigger', NumDistinctPlayers: 200,

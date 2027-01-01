@@ -199,6 +199,11 @@ export function createApp({ db, sources, config }) {
         set.steam_id = await sources.steamResolve(raw.split('/').pop(), key) ?? fail(400, 'Zu diesem Steam-Profil wurde keine ID gefunden.');
       }
     }
+    // Gleich beim Speichern prüfen, sonst fällt ein Tippfehler erst später bei den Achievements auf.
+    if (set.ra_key || set.ra_user) {
+      const key = vault.open(set.ra_key ?? u.ra_key);
+      if (key) await sources.raCheck(key, 'ra_user' in set ? set.ra_user : u.ra_user);
+    }
     for (const [col, v] of Object.entries(set)) await db.run(`UPDATE app.users SET ${col} = ? WHERE id = ?`, v, u.id);
     res.json(publicUser(await db.get('SELECT * FROM app.users WHERE id = ?', u.id)));
   });
@@ -456,7 +461,7 @@ export function createApp({ db, sources, config }) {
           const d = await cached(`ra:${u.id}:${g.id}:${u.ra_user}`, 5 * 60e3, () => sources.raGame(g.ext_id, key, u.ra_user));
           items = d.achievements; await storeAchievements(g.id, items);
           if (u.ra_user) { unlocked = d.unlocked; progress = 'ok'; }
-        } catch (e) { problem = e.message; if (u.ra_user) progress = 'failed'; }
+        } catch (e) { problem = e.message; if (u.ra_user) progress = 'failed'; console.error('RetroAchievements, Fortschritt:', e.status ?? '', e.message); }
       }
     } else {
       const key = vault.open(u.steam_key);
@@ -469,7 +474,7 @@ export function createApp({ db, sources, config }) {
           unlocked = await cached(`st:${u.id}:${g.id}:${u.steam_id}:${!!key}`, 10 * 60e3,
             () => (key ? sources.steamUnlocked(g.ext_id, key, u.steam_id) : sources.steamUnlockedPublic(g.ext_id, u.steam_id)));
           progress = unlocked ? 'ok' : 'private';
-        } catch { progress = 'failed'; }
+        } catch (e) { problem = e.message; progress = 'failed'; console.error('Steam, Fortschritt:', e.status ?? '', e.message); }
       }
     }
     if (!items) return res.json({ state: 'unavailable', message: problem, items: [] });
@@ -480,7 +485,7 @@ export function createApp({ db, sources, config }) {
     const byFriend = new Map();
     for (const m of marks) if (names.has(m.user_id)) byFriend.set(m.ach_id, [...(byFriend.get(m.ach_id) ?? []), names.get(m.user_id)]);
     res.json({
-      state: items.length ? 'ok' : 'none', progress,
+      state: items.length ? 'ok' : 'none', progress, message: progress === 'failed' ? problem : undefined,
       items: items.map(({ missable, ...a }) => ({
         ...a, unlocked: unlocked ? unlocked.has(a.id) : null, unlockedAt: unlocked?.get(a.id) ?? null,
         missable: { official: !!missable, mine: mine.has(a.id), friends: byFriend.get(a.id) ?? [] },

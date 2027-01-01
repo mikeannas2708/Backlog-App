@@ -13,6 +13,7 @@ const decode = (s = '') => s.replace(/<[^>]+>/g, ' ')
   .replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>')
   .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 const https = (u) => (typeof u === 'string' ? u.replace(/^http:/, 'https:') : null);
+const noRaUser = (user) => `RetroAchievements kennt den Nutzernamen „${user}“ nicht. Prüfe die Schreibweise im Konto.`;
 const norm = (s) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, ' ').trim();
 
 export function makeSources({ fetch = globalThis.fetch, cc = 'de', lang = 'german' } = {}) {
@@ -137,6 +138,18 @@ export function makeSources({ fetch = globalThis.fetch, cc = 'de', lang = 'germa
       return d.response?.success === 1 ? d.response.steamid : null;
     },
 
+    /** Prüft Schlüssel und Nutzername. Wirft nur, wenn RetroAchievements sie ausdrücklich ablehnt, nicht bei einer Störung. */
+    async raCheck(key, user) {
+      const url = user ? `API_GetUserProfile.php?${new URLSearchParams({ y: key, u: user })}` : `API_GetConsoleIDs.php?${new URLSearchParams({ y: key, a: 1, g: 1 })}`;
+      try {
+        const d = await getJson(`${RA}/${url}`, 'RetroAchievements');
+        if (user && !d?.User) throw Object.assign(new SourceError(noRaUser(user)), { status: 404 });
+      } catch (e) {
+        if ([401, 403].includes(e.status)) throw e;
+        if ([404, 422].includes(e.status) && user) throw new SourceError(noRaUser(user));
+      }
+    },
+
     async raConsoles(key) {
       const d = await getJson(`${RA}/API_GetConsoleIDs.php?${new URLSearchParams({ y: key, a: 1, g: 1 })}`, 'RetroAchievements');
       return d.map((c) => ({ id: c.ID, name: c.Name })).sort((a, b) => a.name.localeCompare(b.name));
@@ -153,7 +166,10 @@ export function makeSources({ fetch = globalThis.fetch, cc = 'de', lang = 'germa
     async raGame(id, key, user) {
       const q = user ? `API_GetGameInfoAndUserProgress.php?${new URLSearchParams({ y: key, g: id, u: user })}`
         : `API_GetGameExtended.php?${new URLSearchParams({ y: key, i: id })}`;
-      const g = await getJson(`${RA}/${q}`, 'RetroAchievements');
+      const g = await getJson(`${RA}/${q}`, 'RetroAchievements').catch((e) => {
+        if (user && [404, 422].includes(e.status)) throw new SourceError(noRaUser(user));
+        throw e;
+      });
       if (!g?.Title) throw new SourceError('RetroAchievements kennt dieses Spiel nicht.');
       const list = Object.values(g.Achievements ?? {}).sort((a, b) => a.DisplayOrder - b.DisplayOrder);
       const players = g.NumDistinctPlayers || 0;

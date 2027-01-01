@@ -121,8 +121,9 @@ test('Steam verbinden ohne Schlüssel: nur bestätigte Anmeldungen, privates Pro
 test('RetroAchievements: Schlüssel nötig, verpassbare offiziell markiert, Schlüssel bleibt geheim', async () => {
   const c = await user();
   assert.equal((await c('GET', '/search/ra/consoles')).status, 400);
-  await c('PATCH', '/me', { raKey: 'falsch' });
-  assert.match((await c('POST', '/entries', { source: 'ra', extId: '319', status: 'backlog' })).body.error, /abgelehnt/);
+  assert.match((await c('PATCH', '/me', { raKey: 'falsch' })).body.error, /abgelehnt/);
+  assert.match((await c('PATCH', '/me', { raKey: 'k', raUser: 'unbekannt' })).body.error, /„unbekannt“/);
+  assert.equal((await c('GET', '/me')).body.hasRaKey, false);
   await c('PATCH', '/me', { raKey: 'SUPERGEHEIM', raUser: 'mike' });
   assert.ok(!JSON.stringify((await c('GET', '/me')).body).includes('SUPERGEHEIM'));
   assert.ok(!(await db.get('SELECT ra_key FROM app.users WHERE id = ?', c.id)).ra_key.includes('SUPERGEHEIM'));
@@ -132,6 +133,10 @@ test('RetroAchievements: Schlüssel nötig, verpassbare offiziell markiert, Schl
   assert.match(d.game.description, /^Chrono Trigger/); assert.equal(d.game.descriptionSource, 'Wikipedia');
   const { items } = (await c('GET', `/games/${id}/achievements`)).body;
   assert.deepEqual(items.map((i) => [i.title, i.missable.official, i.unlocked]), [['Guten Morgen, Crono', false, true], ['Freispruch', true, false], ['Lavos', false, false]]);
+  // Früher gespeicherte falsche Angaben führen zu einer klaren Meldung.
+  await db.run("UPDATE app.users SET ra_user = 'unbekannt' WHERE id = ?", c.id);
+  const bad = (await c('GET', `/games/${id}/achievements`)).body;
+  assert.equal(bad.progress, 'failed'); assert.match(bad.message, /„unbekannt“/); assert.equal(bad.items.length, 3);
 });
 
 test('Wishlist: Angebote, gebündelte Preisabfrage, Ausfall von Steam', async () => {

@@ -2,6 +2,11 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.6.1 (2027-01-01)
+
+- Besser: Schlüssel und Nutzername von RetroAchievements werden schon beim Speichern geprüft.
+- Besser: Ist dein Fortschritt nicht abrufbar, nennt die App den genauen Grund.
+
 ## 1.6.0 (2027-01-01)
 
 - Neu: Du kannst dich mit deiner E-Mail-Adresse oder deinem Nutzernamen anmelden. Das gilt auch für „Passwort vergessen?“.
