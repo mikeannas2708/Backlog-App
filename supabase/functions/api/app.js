@@ -210,8 +210,6 @@ export function createApp({ db, sources, config }) {
     requests: (await db.get('SELECT COUNT(*)::int n FROM app.friendships WHERE to_id = ? AND NOT accepted', id)).n,
   });
   api.get('/me', async (req, res) => {
-    // Angebote sollen auch ohne Besuch der Wishlist auffallen. Steam darf den Start der App aber nicht aufhalten.
-    await Promise.race([refreshPrices(await wishlistGames(req.user.id)), new Promise((r) => { setTimeout(r, 2500); })]);
     res.json({ ...publicUser(req.user), inviteCode: inviteCode || null, badges: await badges(req.user.id) });
   });
 
