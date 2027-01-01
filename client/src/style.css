@@ -146,3 +146,8 @@ dialog { border: 0; border-radius: 14px; padding: 0; background: var(--bg); colo
 .store .offers li:first-child { border-top: 0; padding-top: 0; }
 .shelf h2 { margin: -20px -22px 4px; padding: 12px 22px; background: var(--band); border-bottom: 1px solid var(--line); border-radius: 13px 13px 0 0; }
 @media (max-width: 760px) { .shelf h2 { margin: -16px -16px 4px; padding: 11px 16px; } }
+.sparkles { position: absolute; inset: 4px; border-radius: 5px; overflow: hidden; pointer-events: none; }
+.sparkles::before { content: ''; position: absolute; inset: -20% 0; background: linear-gradient(105deg, transparent 38%, #fff6d259 47%, #ffffff8c 50%, #fff6d259 53%, transparent 62%); transform: translateX(-100%); animation: shine 6s ease-in-out var(--shift) infinite; }
+.sparkles svg { position: absolute; aspect-ratio: 1; margin: -8% 0 0 -8%; fill: #fff8dc; filter: drop-shadow(0 0 3px #ffc933) drop-shadow(0 0 7px #ffb300); opacity: .85; animation: twinkle 4s ease-in-out infinite; }
+@keyframes twinkle { 0%, 55%, 100% { opacity: 0; transform: scale(.2) rotate(-25deg); } 22% { opacity: 1; transform: scale(1) rotate(0); } 32% { opacity: .75; transform: scale(.8) rotate(8deg); } }
+@keyframes shine { 0%, 55% { transform: translateX(-100%); } 85%, 100% { transform: translateX(100%); } }

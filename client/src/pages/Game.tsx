@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { BookOpen, Check, ChevronDown, ExternalLink, Film, Heart, NotebookPen, Puzzle, Send, TriangleAlert, Trophy, X } from 'lucide-react';
 import { api, day, decimal, perfect, STATUS, useLoad, type Achievement, type Entry, type Game, type Guide, type Person, type Status, type Version } from '../api';
 import { useApp } from '../main';
-import { Cover, Dialog, ErrorNote, Loading, Medal, OfferList, Section, StarInput, Stars, Tags } from '../ui';
+import { Dialog, ErrorNote, Loading, Medal, OfferList, Section, StarInput, Stars, Tags, TileCover } from '../ui';
 
 type Detail = { game: Game; entry: Entry | null; guides: Guide[]; friends: (Person & { status: Status; rating: number | null })[] };
 
@@ -27,7 +27,7 @@ export function GamePage() {
   const text = entry?.description ?? game.description;
 
   return <article className="game">
-    <div className="game-side"><div className={`tile-cover ${perfect(entry) ? 'perfect' : ''}`}><Cover game={game} eager />{perfect(entry) && <Medal size={64} />}</div>
+    <div className="game-side"><TileCover game={game} perfect={perfect(entry)} eager medal={64} />
       {(game.source === 'steam' || game.offers.length > 0) && <div className="store box"><header><h2>Preise</h2></header><div className="box-body"><OfferList game={game} />{!game.price && game.storeUrl && <a href={game.storeUrl} target="_blank" rel="noreferrer">Im Steam-Shop ansehen <ExternalLink size={14} /></a>}</div></div>}
     </div>
     <div className="game-main">

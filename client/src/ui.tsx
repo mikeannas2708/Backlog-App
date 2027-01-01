@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ExternalLink, X, type LucideIcon } from 'lucide-react';
 import { decimal, euro, offersOf, type Game, type Price } from './api';
@@ -104,6 +104,15 @@ export const Medal = ({ size = 44 }: { size?: number }) => <svg className="medal
   <path d="m24 12.600 2.250 4.700 5.150.680-3.780 3.560.940 5.120L24 24.150l-4.560 2.510.940-5.120-3.780-3.560 5.150-.680z" fill="#7a4a00" />
 </svg>;
 
+/** Platz in Prozent, Größe in Prozent der Cover-Breite, Versatz in Sekunden. */
+const STARS: [x: number, y: number, size: number, delay: number][] = [[20, 27, 17, 0], [78, 36, 22, 1.1], [46, 12, 12, 2.3], [32, 58, 24, 1.7], [66, 70, 13, .5], [13, 82, 15, 2.8], [55, 44, 11, 3.2]];
+/** Funkeln und ein wandernder Lichtschein für komplett gemeisterte Spiele. seed versetzt den Ablauf, damit nicht alle Cover gleichzeitig blitzen. */
+const Sparkles = ({ seed }: { seed: number }) => <span className="sparkles" aria-hidden="true" style={{ '--shift': `${-(seed * 7 % 40) / 10}s` } as CSSProperties}>
+  {STARS.map(([x, y, size, delay]) => <svg key={x} viewBox="0 0 24 24" style={{ left: `${x}%`, top: `${y}%`, width: `${size}%`, animationDelay: `calc(var(--shift) - ${delay}s)` }}><path d="M12 0c.9 7.200 3.800 11.100 12 12-8.200.9-11.100 4.800-12 12-.9-7.200-3.800-11.100-12-12C8.200 11.100 11.100 7.200 12 0z" /></svg>)}</span>;
+/** Cover mit allem, was zu einem komplett gemeisterten Spiel gehört. */
+export const TileCover = ({ game, perfect, eager, medal, children }: { game: Game; perfect?: boolean; eager?: boolean; medal?: number; children?: ReactNode }) =>
+  <div className={`tile-cover ${perfect ? 'perfect' : ''}`}><Cover game={game} eager={eager} />{perfect && <Sparkles seed={game.id} />}{children}{perfect && <Medal size={medal} />}</div>;
+
 export function GameTile({ game, children, overlay, from, perfect }: { perfect?: boolean; game: Game; from?: string; children?: ReactNode; overlay?: ReactNode }) {
-  return <li className="tile"><Link to={`/spiel/${game.id}${from ? `?von=${from}` : ''}`}><div className={`tile-cover ${perfect ? 'perfect' : ''}`}><Cover game={game} />{overlay}{perfect && <Medal />}</div><h3>{game.title}</h3></Link>{children}</li>;
+  return <li className="tile"><Link to={`/spiel/${game.id}${from ? `?von=${from}` : ''}`}><TileCover game={game} perfect={perfect}>{overlay}</TileCover><h3>{game.title}</h3></Link>{children}</li>;
 }

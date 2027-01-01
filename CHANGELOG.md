@@ -2,6 +2,10 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.27.0 (2027-01-01)
+
+- Neu: Spiele, bei denen du alle Achievements freigeschaltet hast, funkeln auf dem Cover.
+
 ## 1.26.0 (2027-01-01)
 
 - Neu: Alle Seiten sind klarer gegliedert. Jeder Abschnitt steht in einem eigenen Kasten mit Kopfzeile und Symbol.
