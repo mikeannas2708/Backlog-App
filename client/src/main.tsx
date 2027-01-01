@@ -24,8 +24,8 @@ type Ctx = { me: Me; refresh: () => Promise<void>; signOut: () => void; showCode
 const AppCtx = createContext<Ctx>(null!);
 export const useApp = () => useContext(AppCtx);
 
-const ICON = `${import.meta.env.BASE_URL}icon.svg`;
-const Mark = () => <img src={ICON} alt="" width="32" height="32" />;
+const ICON = `${import.meta.env.BASE_URL}icon.svg?2`; // Die Zahl lädt nach einem neuen Logo die frische Datei.
+const Mark = () => <img src={ICON} alt="" width="38" height="38" />;
 
 let prepared = false;
 /** Lädt im Hintergrund die Spielelisten von RetroAchievements für die Suche. Langsam, denn zu schnelle Anfragen werden dort abgewiesen. */
@@ -54,7 +54,7 @@ function Shell({ news, closeNews, code, closeCode }: { news: boolean; closeNews:
   const badge = (n: number, what: string) => n > 0 && <b className="badge" aria-label={`${n} ${what}`}>{n}</b>;
   return <>
     <header className="top"><div className="top-in">
-      <NavLink to="/" className="brand"><Mark /><span>Backlog/<wbr />Spielesammlung</span></NavLink>
+      <NavLink to="/" className="brand"><Mark /><span>Backlog<i>/</i><wbr />Spielesammlung</span></NavLink>
       <nav aria-label="Hauptmenü">
         <NavLink to="/" end><Library size={20} /><span>Bibliothek</span></NavLink>
         <NavLink to="/wishlist"><Tag size={20} /><span>Wishlist</span></NavLink>

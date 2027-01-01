@@ -29,7 +29,7 @@ label, .label { font-weight: 620; } label > input, label > select, label > texta
 
 .top { background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
 .top-in { max-width: 1180px; margin: auto; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 64px; }
-.brand { display: flex; align-items: center; gap: 9px; font-weight: 780; font-size: 1.15rem; color: var(--ink); text-decoration: none; letter-spacing: -.02em; } .brand.big { font-size: 1.7rem; }
+.brand { display: flex; align-items: center; gap: 9px; font-weight: 780; font-size: 1.15rem; color: var(--ink); text-decoration: none; letter-spacing: -.02em; } .brand i { font-style: normal; color: var(--berry); margin: 0 .05em; } .brand.big { font-size: 1.7rem; }
 .top nav { display: flex; gap: 4px; } nav a { display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 13px; border-radius: 8px; color: var(--soft); text-decoration: none; font-weight: 620; position: relative; }
 nav a:hover { color: var(--ink); } nav a.active { color: var(--ink); background: var(--bg); } nav a.nav-add { background: var(--berry); color: var(--berry-ink); }
 .badge { background: var(--berry); color: var(--berry-ink); border-radius: 10px; font-size: .78rem; min-width: 20px; line-height: 20px; text-align: center; padding: 0 5px; }

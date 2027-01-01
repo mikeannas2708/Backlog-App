@@ -18,6 +18,7 @@ Jede Änderung auf `main` wird getestet und die Oberfläche automatisch veröffe
 
 - **Verpassbare Achievements:** RetroAchievements liefert diese Angabe mit. Für bekannte Steam-Spiele steht sie mit Quelle in `supabase/functions/api/listed.js`, bei den übrigen wertet die App Achievement-Guides der Community aus (`supabase/functions/api/missable.js`, je Spiel höchstens alle 60 Tage), den Rest markierst du selbst. Freunde sehen deine Markierungen.
 - **DLCs:** Welche Achievements zu einem DLC gehören, kommt von Steam, sofern das Studio es eingetragen hat. Für einige Spiele steht es in `supabase/functions/api/sets.js`, sonst ordnen die Nutzer selbst zu. Welche DLCs jemand besitzt, gibt Steam nicht öffentlich heraus, deshalb lässt sich die eigene Kaufübersicht einfügen.
+- **Logo:** `node scripts/logo/png.mjs` zeichnet es neu und legt alle Icons in `client/public` ab.
 - **Designs:** Farben stehen als `[data-theme=…]` am Ende von `client/src/style.css`, die Auswahl und die Hintergründe in `client/src/design.tsx`.
 - **Trophäen ohne Anbindung:** Für PlayStation, Xbox und PC-Spiele aus der Spieledatenbank übernimmt die App die Achievements der Steam-Fassung, der Nutzer hakt von Hand ab. Ohne Steam-Fassung fügt er eine eigene Liste ein (`handList` in `app.js`).
 - **RetroAchievements** braucht deinen kostenlosen API-Schlüssel (im Konto eintragen). Steam braucht keinen: Den eigenen Fortschritt liest die App nach „Mit Steam verbinden“ aus dem öffentlichen Profil. Ändert Steam diese Seite, muss `steamUnlockedPublic` in `sources.js` angepasst werden.

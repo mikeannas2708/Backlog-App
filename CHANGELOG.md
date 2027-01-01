@@ -2,6 +2,11 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.39.0 (2027-01-01)
+
+- Neues Logo: ein B als Regal, oben mit Controller, unten mit Spielen. Es steht in der Kopfzeile, auf der Anmeldeseite und im Browser-Tab.
+- Die App lässt sich jetzt mit eigenem Icon auf dem Handy oder Computer installieren.
+
 ## 1.38.0 (2027-01-01)
 
 - Dein eigenes Bild gilt jetzt nur noch für den Banner auf deinem Profil, nicht mehr für den ganzen Bildschirm. Ein schon hochgeladenes Bild ist automatisch dein Banner.

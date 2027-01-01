@@ -35,7 +35,7 @@ export function Auth({ mode, done, showCode }: { mode: keyof typeof MODES; done:
   const clear = () => setError(null);
   return <main className="auth">
     <div className="auth-card">
-      <p className="brand big"><img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" width="40" height="40" /><span>Backlog/<wbr />Spielesammlung</span></p>
+      <p className="brand big"><img src={`${import.meta.env.BASE_URL}icon.svg?2`} alt="" width="64" height="64" /><span>Backlog<i>/</i><wbr />Spielesammlung</span></p>
       <h1>{m.title}</h1>
       {checking ? <Loading what="Steam-Anmeldung wird geprüft" /> : <>
       {reset && !bySteam && <section className="stack"><p>Hast du dein Konto mit Steam verbunden? Dann bestätige dich dort und wähle danach ein neues Passwort.</p>
