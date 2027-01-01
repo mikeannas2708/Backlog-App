@@ -24,7 +24,7 @@ const ICON = `${import.meta.env.BASE_URL}icon.svg`;
 const Mark = () => <img src={ICON} alt="" width="26" height="26" />;
 
 function Shell({ news, code, closeCode }: { news: boolean; code: string | null; closeCode: () => void }) {
-  const { me, say } = useApp();
+  const { me } = useApp();
   const { pathname } = useLocation();
   useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
   const social = me.badges.recommendations + me.badges.requests;
@@ -45,7 +45,7 @@ function Shell({ news, code, closeCode }: { news: boolean; code: string | null; 
     {code && <Dialog title="Dein Notfallcode" onClose={closeCode}>
       <p>Damit kannst du dein Passwort zurücksetzen, falls du es vergisst. Speichere ihn jetzt an einem sicheren Ort, denn er wird nur dieses eine Mal angezeigt.</p>
       <p className="code">{code}</p>
-      <div className="actions"><button onClick={() => navigator.clipboard.writeText(code).then(() => say('Code kopiert'), () => say('Kopiere den Code bitte von Hand'))}>Kopieren</button><button className="primary" onClick={closeCode}>Ich habe ihn gespeichert</button></div>
+      <div className="actions"><button onClick={(e) => { const b = e.currentTarget; navigator.clipboard.writeText(code).then(() => { b.textContent = 'Kopiert'; }, () => { b.textContent = 'Bitte von Hand kopieren'; }); }}>Kopieren</button><button className="primary" onClick={closeCode}>Ich habe ihn gespeichert</button></div>
     </Dialog>}
     <footer><Link to="/neuigkeiten">Version {current}, Neuigkeiten</Link></footer>
   </>;
