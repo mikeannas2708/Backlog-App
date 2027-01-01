@@ -2,11 +2,11 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, useLoad, type Game, type Me, type Person } from '../api';
 import { useApp } from '../main';
-import { Cover, Dialog, ErrorNote, Loading } from '../ui';
+import { Avatar, Cover, Dialog, ErrorNote, Loading } from '../ui';
 import { Profile, type ProfileData } from './Profile';
 
 type Rec = { id: number; from: string; message: string; game: Game; owned: boolean };
-type Data = { friends: (Person & { done: number | null; backlog: number | null })[]; incoming: Person[]; outgoing: Person[] };
+type Data = { friends: (Person & { avatar: string | null; done: number | null; backlog: number | null })[]; incoming: Person[]; outgoing: Person[] };
 
 export function FriendsPage() {
   const { me, refresh, say } = useApp();
@@ -28,7 +28,7 @@ export function FriendsPage() {
           <button className="link" onClick={() => act(() => api('POST', `/recommendations/${r.id}`, {}))}>Ausblenden</button></div></div></li>)}</ul></section>}
     {!!d?.incoming.length && <section><h2>Anfragen an dich</h2><ul className="rows">{d.incoming.map((p) => <li key={p.id}><strong className="grow">{p.username}</strong><button className="primary" onClick={() => act(() => api('POST', `/friends/${p.id}/accept`, {}), `Du bist jetzt mit ${p.username} befreundet`)}>Annehmen</button><button onClick={() => act(() => api('DELETE', `/friends/${p.id}`))}>Ablehnen</button></li>)}</ul></section>}
     <section><h2>Deine Freunde</h2>
-      {!d ? !people.error && <Loading /> : d.friends.length ? <ul className="rows">{d.friends.map((f) => <li key={f.id}><Link className="row-link" to={`/freunde/${f.id}`}><div className="grow"><strong>{f.username}</strong><span className="muted">{[f.done != null && `${f.done} durchgespielt`, f.backlog != null && `${f.backlog} im Backlog`].filter(Boolean).join(', ') || 'Teilt gerade keine Spieleliste'}</span></div></Link><Link className="button" to={`/freunde/${f.id}`}>Listen ansehen</Link></li>)}</ul> : <p className="muted">Noch niemand. Dein eigener Nutzername ist <strong>{me.username}</strong>.</p>}
+      {!d ? !people.error && <Loading /> : d.friends.length ? <ul className="rows">{d.friends.map((f) => <li key={f.id}><Link className="row-link" to={`/freunde/${f.id}`}><Avatar name={f.username} image={f.avatar} small /><div className="grow"><strong>{f.username}</strong><span className="muted">{[f.done != null && `${f.done} durchgespielt`, f.backlog != null && `${f.backlog} im Backlog`].filter(Boolean).join(', ') || 'Teilt gerade keine Spieleliste'}</span></div></Link><Link className="button" to={`/freunde/${f.id}`}>Listen ansehen</Link></li>)}</ul> : <p className="muted">Noch niemand. Dein eigener Nutzername ist <strong>{me.username}</strong>.</p>}
       <form className="filters" onSubmit={invite}><input name="username" required maxLength={24} placeholder="Nutzername" aria-label="Nutzername" autoComplete="off" /><button>Anfrage senden</button></form>
       {me.inviteCode && <div className="stack"><label>Link für Freunde ohne Konto<input readOnly value={`${location.origin}${location.pathname}#/registrieren?code=${encodeURIComponent(me.inviteCode)}`} onFocus={(e) => e.target.select()} /></label><div><button onClick={(e) => { const i = e.currentTarget.closest('.stack')!.querySelector('input')!; i.select(); navigator.clipboard?.writeText(i.value).then(() => say('Link kopiert'), () => say('Kopiere den markierten Link von Hand')); }}>Einladungslink kopieren</button></div></div>}
       {!!d?.outgoing.length && <ul className="rows">{d.outgoing.map((p) => <li key={p.id}><span className="grow muted">Anfrage an {p.username} ist offen</span><button className="link" onClick={() => act(() => api('DELETE', `/friends/${p.id}`))}>Zurückziehen</button></li>)}</ul>}

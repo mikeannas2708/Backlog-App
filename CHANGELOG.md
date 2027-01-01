@@ -2,6 +2,11 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.16.0 (2027-01-01)
+
+- Neu: Lade unter „Profil bearbeiten“ ein eigenes Profilbild hoch und wähle den passenden Ausschnitt.
+- Das Bild erscheint auf deinem Profil und in der Freundesliste deiner Freunde.
+
 ## 1.15.0 (2027-01-01)
 
 - Neu: Hast du alle Achievements eines Spiels, bekommt es eine Goldmedaille und eine goldene Umrandung.

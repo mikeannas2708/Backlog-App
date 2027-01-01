@@ -85,6 +85,10 @@ export const ErrorNote = ({ text, retry }: { text?: string | null; retry?: () =>
 export const Loading = ({ what = 'Lädt' }: { what?: string }) => <p className="loading" role="status">{what} …</p>;
 export const Empty = ({ title, children }: { title: string; children?: ReactNode }) => <div className="empty"><h2>{title}</h2>{children}</div>;
 
+/** Profilbild oder, wenn keins da ist, der Anfangsbuchstabe. */
+export const Avatar = ({ name, image, small }: { name: string; image: string | null; small?: boolean }) =>
+  <span className={`avatar ${small ? 'small' : ''}`} aria-hidden="true">{image ? <img src={image} alt="" /> : name[0].toUpperCase()}</span>;
+
 /** Goldmedaille für Spiele, in denen alle Achievements freigeschaltet sind. */
 export const Medal = ({ size = 44 }: { size?: number }) => <svg className="medal" width={size} height={size} viewBox="0 0 48 48" role="img" aria-label="Alle Achievements freigeschaltet">
   <path d="M15 26 8 44l7-2 4 5 6-16z" fill="#b3234f" /><path d="m33 26 7 18-7-2-4 5-6-16z" fill="#8c1a3d" />

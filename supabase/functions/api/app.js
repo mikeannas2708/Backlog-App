@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import crypto from 'node:crypto';
 import express from 'express';
 import { checkPassword, hashPassword, hashRecoveryCode, makeLimiter, makeSessions, makeVault, newRecoveryCode } from './auth.js';
@@ -249,6 +250,15 @@ export function createApp({ db, sources, config }) {
     if ('ra_user' in set && set.ra_user !== u.ra_user) await forgetProgress(u.id, 'ra');
     res.json(publicUser(await db.get('SELECT * FROM app.users WHERE id = ?', u.id)));
   });
+
+  /** Die App schickt ein fertig zugeschnittenes JPEG. Alles andere wird abgelehnt, auch wenn es sich nur so nennt. */
+  api.put('/me/avatar', async (req, res) => {
+    const image = req.body?.image; const data = typeof image === 'string' && image.length <= 90000 ? image.match(/^data:image\/jpeg;base64,([A-Za-z0-9+/]+={0,2})$/)?.[1] : null;
+    if (!data || Buffer.from(data, 'base64').subarray(0, 3).toString('hex') !== 'ffd8ff') fail(400, 'Dieses Bild lässt sich nicht verwenden.');
+    await db.run('INSERT INTO app.avatars VALUES (?,?) ON CONFLICT (user_id) DO UPDATE SET image = excluded.image', req.user.id, image);
+    res.json({ ok: true });
+  });
+  api.delete('/me/avatar', async (req, res) => { await db.run('DELETE FROM app.avatars WHERE user_id = ?', req.user.id); res.json({ ok: true }); });
 
   /** Rückkehr von der Steam-Anmeldung (OpenID). Steam bestätigt damit nur die Steam-ID, ein Passwort sieht die App nie. */
   api.post('/me/steam', async (req, res) => {
@@ -636,7 +646,7 @@ export function createApp({ db, sources, config }) {
     return f && await areFriends(me.id, f.id) ? f : fail(404, 'Ihr seid nicht befreundet.');
   };
   const profileOf = async (f) => ({
-    username: f.username, bio: f.bio, since: f.created_at, share: publicUser(f).share,
+    username: f.username, avatar: (await db.get('SELECT image FROM app.avatars WHERE user_id = ?', f.id))?.image ?? null, bio: f.bio, since: f.created_at, share: publicUser(f).share,
     items: (await listEntries(f.id, false)).filter((x) => shares(f, x.entry.status)),
   });
   api.get('/friends', async (req, res) => {
@@ -644,9 +654,10 @@ export function createApp({ db, sources, config }) {
     const friends = await friendsOf(id);
     const counts = friends.length ? await db.all(`SELECT user_id, COUNT(*) FILTER (WHERE status = 'done')::int done, COUNT(*) FILTER (WHERE status IN ('backlog','playing'))::int backlog
       FROM app.entries WHERE user_id IN (${friends.map(() => '?').join(',')}) GROUP BY user_id`, ...friends.map((f) => f.id)) : [];
+    const pictures = new Map(friends.length ? (await db.all(`SELECT * FROM app.avatars WHERE user_id IN (${friends.map(() => '?').join(',')})`, ...friends.map((f) => f.id))).map((a) => [a.user_id, a.image]) : []);
     const count = (f, k) => counts.find((c) => c.user_id === f.id)?.[k] ?? 0;
     res.json({
-      friends: friends.map((f) => ({ id: f.id, username: f.username, done: f.share_done ? count(f, 'done') : null, backlog: f.share_backlog ? count(f, 'backlog') : null })),
+      friends: friends.map((f) => ({ id: f.id, username: f.username, avatar: pictures.get(f.id) ?? null, done: f.share_done ? count(f, 'done') : null, backlog: f.share_backlog ? count(f, 'backlog') : null })),
       incoming: await db.all('SELECT u.id, u.username FROM app.friendships f JOIN app.users u ON u.id = f.from_id WHERE f.to_id = ? AND NOT f.accepted', id),
       outgoing: await db.all('SELECT u.id, u.username FROM app.friendships f JOIN app.users u ON u.id = f.to_id WHERE f.from_id = ? AND NOT f.accepted', id),
     });

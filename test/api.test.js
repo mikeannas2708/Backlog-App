@@ -305,6 +305,20 @@ test('Medaillen und Profil: Fortschritt kommt gesammelt, Freunde sehen dasselbe 
   assert.equal((await a('PATCH', '/me', { bio: 'x'.repeat(301) })).status, 400);
 });
 
+test('Profilbild: nur echte JPEGs, für Freunde sichtbar, entfernbar', async () => {
+  await db.run('DELETE FROM app.attempts');
+  const [a, b] = [await user(), await user()]; await befriend(a, b);
+  const url = (hex, type = 'jpeg') => `data:image/${type};base64,${Buffer.from(hex, 'hex').toString('base64')}`;
+  for (const image of [null, 'x', url('89504e47'), url('ffd8ffe0', 'svg+xml'), 'https://example.com/a.jpg', `data:image/jpeg;base64,/9j/${'A'.repeat(90000)}`]) assert.equal((await a('PUT', '/me/avatar', { image })).status, 400);
+  const image = url('ffd8ffe000104a46');
+  assert.equal((await a('PUT', '/me/avatar', { image })).status, 200);
+  assert.equal((await a('GET', '/profile')).body.avatar, image);
+  assert.equal((await b('GET', `/friends/${a.id}/entries`)).body.avatar, image);
+  assert.equal((await b('GET', '/friends')).body.friends[0].avatar, image);
+  await a('DELETE', '/me/avatar');
+  assert.equal((await b('GET', '/friends')).body.friends[0].avatar, null);
+});
+
 test('CSV-Titel zuordnen: genau, ähnlich, unbekannt', async () => {
   const c = await user();
   await add(c, { source: 'steam', extId: '620', status: 'done' });
