@@ -2,6 +2,12 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.31.0 (2027-01-01)
+
+- Neu: Im Konto wählst du unter „Design“ das Aussehen der App. Es gibt Hell, Dunkel, Ozean, Wald, Abendrot, Handheld und Neon.
+- Besondere Designs: Galaxy mit Sternenhimmel und Planet sowie Animegirl mit Kirschblüten, bei Tag und bei Nacht.
+- Deine Wahl gilt für dein Konto auf jedem Gerät. „Automatisch“ richtet sich wie bisher nach deinem Gerät.
+
 ## 1.30.0 (2027-01-01)
 
 - Neu: PlayStation- und Xbox-Spiele zeigen ihre Trophäen und Achievements. Die Liste kommt von der Steam-Fassung desselben Spiels, du hakst selbst ab, was du hast.

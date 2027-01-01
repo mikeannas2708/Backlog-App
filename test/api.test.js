@@ -393,6 +393,12 @@ test('Medaillen und Profil: Fortschritt kommt gesammelt, Freunde sehen dasselbe 
   assert.equal((await b('GET', `/friends/${a.id}/entries`)).body.items.filter((i) => i.entry.achievements).length, 4);
 });
 
+test('Design: wird im Konto gespeichert, nur gültige Namen', async () => {
+  await db.run('DELETE FROM app.attempts'); const c = await user(); assert.equal((await c('GET', '/me')).body.design, null);
+  await c('PATCH', '/me', { design: 'galaxy' }); assert.equal((await c('GET', '/me')).body.design, 'galaxy');
+  assert.equal((await c('PATCH', '/me', { design: '"><b>' })).status, 400); await c('PATCH', '/me', { design: null }); assert.equal((await c('GET', '/me')).body.design, null);
+});
+
 test('Profilbild: nur echte JPEGs, für Freunde sichtbar, entfernbar', async () => {
   await db.run('DELETE FROM app.attempts');
   const [a, b] = [await user(), await user()]; await befriend(a, b);

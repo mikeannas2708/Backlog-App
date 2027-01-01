@@ -17,6 +17,7 @@ import { SettingsPage } from './pages/Settings';
 import { finishSteam } from './steam';
 import { NewsPage } from './pages/News';
 import { current, hasNews, markSeen } from './changelog';
+import { applyDesign, Girl, isAnime, Scene, useDesign } from './design';
 import { Dialog, ErrorNote, Loading } from './ui';
 
 type Ctx = { me: Me; refresh: () => Promise<void>; signOut: () => void; showCode: (code: string) => void; say: (text: string) => void };
@@ -41,7 +42,9 @@ async function prepare() {
 
 function Shell({ news, closeNews, code, closeCode }: { news: boolean; closeNews: () => void; code: string | null; closeCode: () => void }) {
   const { me } = useApp();
-  const { pathname } = useLocation();
+  const { pathname } = useLocation(); const design = useDesign();
+  // Das Design gehört zum Konto und gilt auf jedem Gerät.
+  useEffect(() => { applyDesign(me.design ?? 'auto'); }, [me.id]);
   useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
   useEffect(() => { if (me.hasRaKey) prepare(); }, [me.hasRaKey]);
   const hintKey = `notfallcode-hinweis-zu-${me.id}`;
@@ -61,7 +64,7 @@ function Shell({ news, closeNews, code, closeCode }: { news: boolean; closeNews:
         <NavLink to="/einstellungen" className="nav-account"><Settings size={20} /><span>Konto</span></NavLink>
       </nav>
     </div></header>
-    <main>{news && <p className="news closable"><span>Version {current} ist da.</span><Link to="/neuigkeiten">Was ist neu?</Link><button className="icon" aria-label="Hinweis auf neue Version schließen" title="Hinweis schließen" onClick={closeNews}><X size={18} /></button></p>}
+    <main>{pathname === '/' && isAnime(design) && <div className="hero"><p><strong>Hallo {me.username}!</strong><span>Was spielen wir heute?</span></p><Girl className="hero-girl" /></div>}{news && <p className="news closable"><span>Version {current} ist da.</span><Link to="/neuigkeiten">Was ist neu?</Link><button className="icon" aria-label="Hinweis auf neue Version schließen" title="Hinweis schließen" onClick={closeNews}><X size={18} /></button></p>}
       {hint && !me.hasRecovery && !code && <p className="news closable"><span>Du hast noch keinen Notfallcode, falls du dein Passwort vergisst.</span><Link to="/einstellungen">Im Konto erstellen</Link><button className="icon" aria-label="Hinweis schließen" title="Hinweis schließen" onClick={closeHint}><X size={18} /></button></p>}<Outlet /></main>
     {code && <Dialog title="Dein Notfallcode" onClose={closeCode}>
       <p>Damit kannst du dein Passwort zurücksetzen, falls du es vergisst. Speichere ihn jetzt an einem sicheren Ort, denn er wird nur dieses eine Mal angezeigt.</p>
@@ -108,6 +111,6 @@ function App() {
     <Route path="neuigkeiten" element={<NewsPage seen={seen} />} />
     <Route path="*" element={<Navigate to="/" replace />} />
   </Route></Routes></AppCtx.Provider>;
-  return <>{view}<div className="toast" role="status" data-on={!!toast}>{toast}</div></>;
+  return <><Scene guest={!me} />{view}<div className="toast" role="status" data-on={!!toast}>{toast}</div></>;
 }
 createRoot(document.getElementById('root')!).render(<HashRouter><App /></HashRouter>);

@@ -95,7 +95,7 @@ export function createApp({ db, sources, config }) {
   // ---------- Konto ----------
   const publicUser = (u) => ({
     id: u.id, email: u.email, username: u.username, steamId: u.steam_id, hasSteamKey: !!u.steam_key,
-    bio: u.bio, raUser: u.ra_user, hasRaKey: !!u.ra_key, hasRecovery: !!u.recovery_hash,
+    design: u.design, bio: u.bio, raUser: u.ra_user, hasRaKey: !!u.ra_key, hasRecovery: !!u.recovery_hash,
     share: { backlog: !!u.share_backlog, done: !!u.share_done, wishlist: !!u.share_wishlist },
   });
   const newPassword = (v) => {
@@ -232,6 +232,7 @@ export function createApp({ db, sources, config }) {
       if (b[field] === null) set[col] = null;
       else if (b[field]) set[col] = vault.seal(str(b[field], 200, 'Der API-Schlüssel'));
     }
+    if ('design' in b) set.design = b.design === null || /^[a-z]{1,20}$/.test(b.design) ? b.design : fail(400, 'Dieses Design gibt es nicht.');
     if ('bio' in b) set.bio = str(b.bio, 300, 'Der Text über dich');
     if ('raUser' in b) set.ra_user = str(b.raUser, 60, 'Der RetroAchievements-Name') || null;
     if ('steamId' in b) {

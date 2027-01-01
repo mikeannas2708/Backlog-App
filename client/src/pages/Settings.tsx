@@ -1,7 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Gamepad2, KeyRound, LifeBuoy, Trash2, Trophy } from 'lucide-react';
+import { Check, Gamepad2, KeyRound, LifeBuoy, Palette, Trash2, Trophy } from 'lucide-react';
 import { api } from '../api';
+import { applyDesign, DESIGNS, Girl, isAnime, useDesign } from '../design';
 import { useApp } from '../main';
 import { startSteam } from '../steam';
 import { Dialog, ErrorNote, Section } from '../ui';
@@ -17,6 +18,15 @@ function Form({ children, onSave, button = 'Speichern' }: { children: ReactNode;
 }
 const Ext = ({ href, children }: { href: string; children: ReactNode }) => <a href={href} target="_blank" rel="noreferrer">{children}</a>;
 
+const Mini = ({ id }: { id: string }) => <span className="mini-page" data-theme={id}><b /><i /><i className="short" /><em />{isAnime(id) && <Girl className="mini-girl" />}</span>;
+function Designs() {
+  const { say } = useApp(); const chosen = useDesign();
+  const pick = async (id: string) => { const before = chosen; applyDesign(id); try { await api('PATCH', '/me', { design: id === 'auto' ? null : id }); } catch (e) { applyDesign(before); say((e as Error).message); } };
+  return <Section title="Design" icon={Palette}><p className="muted">Gilt für dein Konto, auf jedem Gerät.</p>
+    <div className="designs">{DESIGNS.map(([id, name, text]) => <button key={id} aria-pressed={id === chosen} onClick={() => pick(id)}>
+      {id === 'auto' ? <span className="mini-both"><Mini id="hell" /><Mini id="dunkel" /></span> : <Mini id={id} />}<strong>{id === chosen && <Check size={16} />}{name}</strong><small>{text}</small></button>)}</div></Section>;
+}
+
 export function SettingsPage() {
   const { me, signOut, refresh, showCode, say } = useApp(); const [del, setDel] = useState(false); const [error, setError] = useState<string | null>(null);
   const drop = async (field: string) => { try { await api('PATCH', '/me', { [field]: null }); await refresh(); } catch (e) { say((e as Error).message); } };
@@ -25,6 +35,7 @@ export function SettingsPage() {
   const logout = async () => { try { await api('POST', '/logout', {}); signOut(); } catch (e) { say((e as Error).message); } };
   return <div className="narrow">
     <div className="title-row"><div><h1>{me.username}</h1><p className="muted">{me.email}</p></div><button onClick={logout}>Abmelden</button></div>
+    <Designs />
     <Section title="RetroAchievements" icon={Trophy}><p>Nötig, um Retro-Spiele zu suchen. Den Schlüssel findest du in deinen <Ext href="https://retroachievements.org/settings">RetroAchievements-Einstellungen</Ext>.</p>
       <Form onSave={(d) => api('PATCH', '/me', d)}><label>Nutzername bei RetroAchievements<input name="raUser" defaultValue={me.raUser ?? ''} autoComplete="off" /></label>
         <label>API-Schlüssel<input name="raKey" type="password" autoComplete="off" placeholder={me.hasRaKey ? 'Unverändert lassen' : ''} />{key(me.hasRaKey, 'raKey')}</label></Form></Section>
