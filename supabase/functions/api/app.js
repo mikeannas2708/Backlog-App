@@ -101,6 +101,7 @@ export function createApp({ db, sources, config }) {
   /** Ein täglicher Aufruf hält Preise aktuell und das Supabase-Projekt wach. Mehr als eine Abfrage pro sechs Stunden löst er nicht aus. */
   api.get('/wecken', async (req, res) => {
     const games = await db.all("SELECT DISTINCT g.* FROM app.entries e JOIN app.games g ON g.id = e.game_id WHERE e.status = 'wishlist' AND g.source = 'steam'");
+    await db.run('DELETE FROM app.activity WHERE created_at < ?', Date.now() - 180 * 24 * HOUR);
     res.json({ ok: await refreshPrices(games) });
   });
   const digest = (s) => crypto.createHash('sha256').update(s).digest();
@@ -340,11 +341,19 @@ export function createApp({ db, sources, config }) {
   });
 
   const entryOf = (userId, gameId) => db.get('SELECT * FROM app.entries WHERE user_id = ? AND game_id = ?', userId, gameId);
+  /** Merkt Änderungen für den Feed der Freunde. Schnelle Korrekturen ersetzen den vorigen Eintrag, statt sich zu stapeln. */
+  const note = async (userId, gameId, kind, status = null) => {
+    const now = Date.now();
+    if (kind === 'status' && await db.run("UPDATE app.activity SET status = ? WHERE user_id = ? AND game_id = ? AND kind = 'added' AND created_at > ?", status, userId, gameId, now - 10 * 60e3)) return;
+    await db.run('DELETE FROM app.activity WHERE user_id = ? AND game_id = ? AND kind = ? AND created_at > ?', userId, gameId, kind, now - 24 * HOUR);
+    await db.run('INSERT INTO app.activity (user_id, game_id, kind, status, created_at) VALUES (?,?,?,?,?)', userId, gameId, kind, status, now);
+  };
   const addEntry = async (user, game, status) => {
     if (!STATUSES.includes(status)) fail(400, 'Bitte wähle eine Liste.');
     if (await entryOf(user.id, game.id)) fail(409, 'Dieses Spiel steht schon in deiner Sammlung.');
     await db.run('INSERT INTO app.entries (user_id, game_id, status, tags, created_at, finished_at) VALUES (?,?,?,?,?,?)',
       user.id, game.id, status, game.genres, Date.now(), status === 'done' ? Date.now() : null);
+    await note(user.id, game.id, 'added', status);
   };
 
   const manualMeta = (b) => ({
@@ -391,6 +400,10 @@ export function createApp({ db, sources, config }) {
     const added = await db.run(`INSERT INTO app.entries (user_id, game_id, status, tags, created_at)
             SELECT ?::int, g.id, ?, g.genres, ? FROM app.games g WHERE g.source = 'steam' AND g.ext_id IN (SELECT jsonb_array_elements_text(?::text::jsonb))
             ON CONFLICT (user_id, game_id) DO NOTHING`, req.user.id, status, Date.now(), JSON.stringify(games.map((g) => g.id)));
+    // Große Bibliotheken kommen in mehreren Teilen an und sollen im Feed eine Meldung bleiben.
+    if (added && !await db.run("UPDATE app.activity SET count = count + ? WHERE user_id = ? AND kind = 'import' AND status = ? AND created_at > ?", added, req.user.id, status, Date.now() - 10 * 60e3)) {
+      await db.run("INSERT INTO app.activity (user_id, kind, status, count, created_at) VALUES (?, 'import', ?, ?, ?)", req.user.id, status, added, Date.now());
+    }
     res.json({ added });
   });
 
@@ -459,11 +472,14 @@ export function createApp({ db, sources, config }) {
       }));
     }
     for (const [col, v] of Object.entries(set)) await db.run(`UPDATE app.entries SET ${col} = ? WHERE id = ?`, v, e.id);
+    if (set.status && set.status !== e.status) await note(req.user.id, e.game_id, 'status', set.status);
+    if (set.rating && set.rating !== e.rating) await note(req.user.id, e.game_id, 'rating');
     res.json(entryJson(await entryOf(req.user.id, e.game_id)));
   });
   api.delete('/entries/:gameId', async (req, res) => {
     const id = intId(req.params.gameId);
     await db.run('DELETE FROM app.entries WHERE user_id = ? AND game_id = ?', req.user.id, id);
+    await db.run('DELETE FROM app.activity WHERE user_id = ? AND game_id = ?', req.user.id, id);
     // Selbst angelegte Spiele verschwinden, sobald sie niemand mehr führt oder empfohlen bekommen hat.
     await db.run(`DELETE FROM app.games WHERE id = ? AND source = 'manual' AND NOT EXISTS (SELECT 1 FROM app.entries WHERE game_id = app.games.id)
             AND NOT EXISTS (SELECT 1 FROM app.recommendations WHERE game_id = app.games.id AND state = 'new')`, id);
@@ -574,6 +590,25 @@ export function createApp({ db, sources, config }) {
       username: f.username, share: publicUser(f).share,
       items: (await listEntries(f.id, false)).filter((x) => shares(f, x.entry.status)),
     });
+  });
+
+  /** Was Freunde eingetragen haben. Es zählt, was sie jetzt teilen, nicht was sie beim Eintragen geteilt haben. */
+  api.get('/feed', async (req, res) => {
+    const friends = await friendsOf(req.user.id);
+    const visible = friends.map((f) => [f.id, STATUSES.filter((s) => shares(f, s))]).filter(([, s]) => s.length);
+    if (!visible.length) return res.json({ friends: friends.length, items: [] });
+    const where = visible.map(([, s]) => { const list = s.map((x) => `'${x}'`).join(','); return `(a.user_id = ? AND COALESCE(a.status, e.status) IN (${list}) AND (a.game_id IS NULL OR e.status IN (${list})))`; }).join(' OR ');
+    const rows = await db.all(`SELECT a.*, e.rating FROM app.activity a LEFT JOIN app.entries e ON e.user_id = a.user_id AND e.game_id = a.game_id
+      WHERE ${where} ORDER BY a.created_at DESC, a.id DESC LIMIT 60`, ...visible.map(([id]) => id));
+    // Wer ein Spiel durchspielt und gleich bewertet, soll nur einmal erscheinen. Die Sterne stehen dann dabei.
+    const events = rows.filter((a) => a.kind !== 'rating' || a.rating != null && !rows.some((b) => b.status === 'done' && b.user_id === a.user_id && b.game_id === a.game_id && Math.abs(a.created_at - b.created_at) < 24 * HOUR)).slice(0, 30);
+    const ids = [...new Set(events.map((a) => a.game_id).filter(Boolean))];
+    const games = new Map((ids.length ? await db.all(`SELECT * FROM app.games WHERE id IN (${ids.map(() => '?').join(',')})`, ...ids) : []).map((g) => [g.id, gameJson(g)]));
+    const names = new Map(friends.map((f) => [f.id, f.username]));
+    res.json({ friends: friends.length, items: events.map((a) => ({
+      id: a.id, user: { id: a.user_id, username: names.get(a.user_id) }, kind: a.kind, status: a.status, count: a.count, createdAt: a.created_at,
+      rating: a.kind === 'rating' || a.status === 'done' ? a.rating : null, game: games.get(a.game_id) ?? null,
+    })) });
   });
 
   // ---------- Empfehlungen ----------

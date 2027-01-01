@@ -2,6 +2,11 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.8.0 (2027-01-01)
+
+- Neu: Die Startseite zeigt, welche Spiele deine Freunde eintragen, durchspielen, verschieben und bewerten.
+- Zu sehen ist nur, was deine Freunde teilen. Was du selbst teilst, stellst du unter „Freunde“ ein.
+
 ## 1.7.0 (2027-01-01)
 
 - Neu: Du kannst alle Spiele aus deiner Steam-Bibliothek auf einmal importieren, ohne API-Schlüssel. Du findest es unter „Hinzufügen“ und im Konto.

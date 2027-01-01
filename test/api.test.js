@@ -230,3 +230,28 @@ test('Patch Notes passen zur Version', async () => {
   const { version } = JSON.parse(await fs.readFile('package.json', 'utf8'));
   assert.equal((await fs.readFile('CHANGELOG.md', 'utf8')).match(/^## (\S+) \(\d{4}-\d\d-\d\d\)$/m)?.[1], version);
 });
+
+test('Feed: Änderungen von Freunden, nur Geteiltes, ohne Wiederholungen', async () => {
+  await db.run('DELETE FROM app.attempts'); // Die Tests legen mehr Konten an, als ein Anschluss pro Stunde darf.
+  const [a, b, x] = [await user(), await user(), await user()];
+  const feed = async (c) => (await c('GET', '/feed')).body;
+  assert.deepEqual(await feed(b), { friends: 0, items: [] });
+  await befriend(a, b);
+  const portal = await add(a, { source: 'steam', extId: '620', status: 'backlog' });
+  await a('PATCH', `/entries/${portal}`, { status: 'playing' });
+  const short = async () => (await feed(b)).items.map((i) => [i.kind, i.status, i.game?.title ?? i.count, i.rating]);
+  assert.deepEqual(await short(), [['added', 'playing', 'Portal 2', null]]);
+  await db.run('UPDATE app.activity SET created_at = created_at - 3600000 WHERE user_id = ?', a.id);
+  await a('PATCH', `/entries/${portal}`, { rating: 3 });
+  assert.deepEqual((await short())[0], ['rating', null, 'Portal 2', 3]);
+  await a('PATCH', `/entries/${portal}`, { status: 'done', notes: 'geheim' }); await a('PATCH', `/entries/${portal}`, { rating: 4.5 });
+  assert.deepEqual(await short(), [['status', 'done', 'Portal 2', 4.5], ['added', 'playing', 'Portal 2', null]]);
+  for (const id of [1145360, 367520]) await a('POST', '/steam/import', { appids: [id], status: 'backlog' });
+  assert.deepEqual((await short())[0], ['import', 'backlog', 2, null]);
+  assert.doesNotMatch(JSON.stringify(await feed(b)), /geheim/);
+  assert.deepEqual([(await feed(a)).items.length, (await feed(x)).items.length], [0, 0]);
+  await a('PATCH', '/me', { share: { backlog: false } });
+  assert.deepEqual(await short(), [['status', 'done', 'Portal 2', 4.5]]);
+  await a('DELETE', `/entries/${portal}`);
+  assert.deepEqual(await feed(b), { friends: 1, items: [] });
+});

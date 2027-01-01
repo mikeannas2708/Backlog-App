@@ -70,4 +70,10 @@ export function useLoad<T>(path: string | null) {
 
 export const euro = (cents: number, currency = 'EUR') => new Intl.NumberFormat('de-DE', { style: 'currency', currency }).format(cents / 100);
 export const day = (ms: number) => new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'long', year: 'numeric' }).format(ms);
+/** „vor 5 Minuten“, nach einer Woche das Datum. */
+export const ago = (ms: number) => {
+  const min = Math.max(0, (Date.now() - ms) / 60e3); const f = new Intl.RelativeTimeFormat('de', { numeric: 'auto' });
+  if (min < 1) return 'gerade eben';
+  return min < 60 ? f.format(-Math.floor(min), 'minute') : min < 1440 ? f.format(-Math.floor(min / 60), 'hour') : min < 10080 ? f.format(-Math.floor(min / 1440), 'day') : day(ms);
+};
 export const decimal = (n: number) => n.toLocaleString('de-DE', { maximumFractionDigits: 1 });

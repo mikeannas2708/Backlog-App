@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { STATUS, useLoad, type Item, type Status } from '../api';
+import { Feed, type FeedData } from './Feed';
 import { Empty, ErrorNote, GameTile, Loading, Stars } from '../ui';
 
 const TABS: Status[] = ['backlog', 'playing', 'done', 'dropped'];
@@ -39,5 +40,8 @@ export function GameList({ items, tabs = TABS, base = true }: { items: Item[]; t
 
 export function LibraryPage() {
   const { data, error, reload } = useLoad<Item[]>('/entries');
-  return <><h1>Bibliothek</h1><ErrorNote text={error} retry={reload} />{data ? <GameList items={data} /> : !error && <Loading />}</>;
+  const feed = useLoad<FeedData>('/feed');
+  // Erst zeigen, wenn auch der Feed da ist, sonst rutscht die Bibliothek nach unten weg.
+  if (!feed.data && !feed.error) return <Loading />;
+  return <><Feed {...feed} /><h1>Bibliothek</h1><ErrorNote text={error} retry={reload} />{data ? <GameList items={data} /> : !error && <Loading />}</>;
 }
