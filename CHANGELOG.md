@@ -2,6 +2,11 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.3.0 (2027-01-01)
+
+- Neu: Die App läuft jetzt im Internet auf github.io, auf jedem Gerät mit Browser.
+- Neu: Steam-Angebote werden auch beim Öffnen der App geprüft, nicht nur auf der Wishlist.
+
 ## 1.2.0 (2027-01-01)
 
 - Neu: Diese Patch Notes. Nach einem Update weist dich die App einmal darauf hin.

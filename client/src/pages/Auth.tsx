@@ -19,7 +19,7 @@ export function Auth({ mode, done }: { mode: 'login' | 'register'; done: () => P
   };
   return <main className="auth">
     <div className="auth-card">
-      <p className="brand big"><img src="/icon.svg" alt="" width="40" height="40" />Speicherstand</p>
+      <p className="brand big"><img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" width="40" height="40" />Speicherstand</p>
       <h1>{neu ? 'Neues Konto' : 'Anmelden'}</h1>
       <form onSubmit={submit} className="stack" key={mode}>
         <label>E-Mail<input name="email" type="email" autoComplete="email" required maxLength={200} /></label>

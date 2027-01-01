@@ -1,0 +1,534 @@
+import crypto from 'node:crypto';
+import express from 'express';
+import { checkPassword, hashPassword, makeLimiter, makeSessions, makeVault } from './auth.js';
+import { guideLinks } from './guides.js';
+import { SourceError } from './sources.js';
+
+const HOUR = 3600e3;
+const STATUSES = ['backlog', 'playing', 'done', 'dropped', 'wishlist'];
+const SHARE_FLAG = { backlog: 'share_backlog', playing: 'share_backlog', done: 'share_done', dropped: 'share_done', wishlist: 'share_wishlist' };
+
+class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
+const fail = (status, message) => { throw new HttpError(status, message); };
+
+/** Alles, was keine gültige ID ist, wird zu 0 und damit nie gefunden. */
+const intId = (v) => { const n = Number(v); return Number.isInteger(n) && n > 0 && n < 2 ** 31 ? n : 0; };
+const str = (v, max, label) => {
+  if (v == null) return '';
+  if (typeof v !== 'string') fail(400, `${label} ist ungültig.`);
+  const s = v.replaceAll('\0', '').trim();
+  if (s.length > max) fail(400, `${label} ist zu lang (höchstens ${max} Zeichen).`);
+  return s;
+};
+const webUrl = (v, label) => {
+  const s = str(v, 1000, label);
+  if (!s) return null;
+  let u; try { u = new URL(s); } catch { /* unten */ }
+  if (!u || !['https:', 'http:'].includes(u.protocol)) fail(400, `${label} muss mit https:// beginnen.`);
+  return u.href;
+};
+export const youtubeId = (s) => {
+  try {
+    const u = new URL(s);
+    const host = u.hostname.replace(/^(www|m|music)\./, '');
+    const id = host === 'youtu.be' ? u.pathname.slice(1)
+      : ['youtube.com', 'youtube-nocookie.com'].includes(host) ? u.searchParams.get('v') ?? u.pathname.match(/^\/(?:embed|shorts|live)\/([^/]+)/)?.[1] : null;
+    return /^[\w-]{11}$/.test(id ?? '') ? id : null;
+  } catch { return null; }
+};
+const tagList = (v) => {
+  if (!Array.isArray(v)) fail(400, 'Tags sind ungültig.');
+  const seen = new Map();
+  for (const t of v) { const s = str(t, 40, 'Ein Tag'); if (s) seen.set(s.toLowerCase(), s); }
+  if (seen.size > 30) fail(400, 'Höchstens 30 Tags pro Spiel.');
+  return [...seen.values()];
+};
+
+export function createApp({ db, sources, config }) {
+  const app = express();
+  const sessions = makeSessions(db);
+  const loginLimit = makeLimiter(db, 'login', 10, 15 * 60e3);
+  const accountLimit = makeLimiter(db, 'konto', 50, 15 * 60e3);
+  const signupLimit = makeLimiter(db, 'neu', 20, HOUR);
+  const memo = new Map();
+  const cached = async (key, ttl, load) => {
+    const hit = memo.get(key);
+    if (hit && hit.until > Date.now()) return hit.value;
+    const value = await load();
+    if (memo.size > 2000) memo.clear();
+    memo.set(key, { value, until: Date.now() + ttl });
+    return value;
+  };
+  const clientIp = (req) => (req.get('X-Forwarded-For') ?? '').split(',')[0].trim() || req.ip;
+
+  /** Geheimnis und Einladungscode liegen in der Datenbank und werden beim ersten Zugriff gelesen. */
+  let vault; let inviteCode = '';
+  let loading;
+  const ready = () => (loading ??= config().then((c) => { vault = makeVault(c.secret); inviteCode = c.invite ?? ''; }).catch((e) => { loading = undefined; throw e; }));
+
+  app.disable('x-powered-by');
+  app.use((req, res, next) => {
+    // Ohne Cookies gibt es nichts, was eine fremde Seite mitbenutzen könnte. Deshalb darf jede Herkunft anfragen.
+    res.set({
+      'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type, X-Sitzung',
+      'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE', 'Access-Control-Max-Age': '86400', 'X-Content-Type-Options': 'nosniff',
+    });
+    if (req.method === 'OPTIONS') return res.sendStatus(204);
+    next();
+  });
+
+  const api = express.Router();
+  app.use('/api', api);
+  api.use(express.json({ limit: '100kb' }));
+  api.use(async (req, res, next) => { res.set('Cache-Control', 'no-store'); await ready(); next(); });
+
+  // ---------- Konto ----------
+  const publicUser = (u) => ({
+    id: u.id, email: u.email, username: u.username, steamId: u.steam_id, hasSteamKey: !!u.steam_key,
+    raUser: u.ra_user, hasRaKey: !!u.ra_key,
+    share: { backlog: !!u.share_backlog, done: !!u.share_done, wishlist: !!u.share_wishlist },
+  });
+  const newPassword = (v) => {
+    if (typeof v !== 'string' || v.length < 8) fail(400, 'Das Passwort braucht mindestens 8 Zeichen.');
+    if (v.length > 200) fail(400, 'Das Passwort ist zu lang.');
+    return v;
+  };
+
+  api.get('/config', (req, res) => res.json({ needsInvite: !!inviteCode }));
+  /** Ein täglicher Aufruf hält Preise aktuell und das Supabase-Projekt wach. Mehr als eine Abfrage pro sechs Stunden löst er nicht aus. */
+  api.get('/wecken', async (req, res) => {
+    const games = await db.all("SELECT DISTINCT g.* FROM app.entries e JOIN app.games g ON g.id = e.game_id WHERE e.status = 'wishlist' AND g.source = 'steam'");
+    res.json({ ok: await refreshPrices(games) });
+  });
+  const digest = (s) => crypto.createHash('sha256').update(s).digest();
+  api.post('/register', async (req, res) => {
+    if (await signupLimit.blocked(clientIp(req))) fail(429, 'Zu viele Versuche von diesem Anschluss. Versuche es später noch einmal.');
+    if (inviteCode && !crypto.timingSafeEqual(digest(str(req.body?.invite, 200, 'Der Einladungscode')), digest(inviteCode))) {
+      await signupLimit.fail(clientIp(req));
+      fail(403, 'Der Einladungscode stimmt nicht. Frag die Person, die dich eingeladen hat.');
+    }
+    const email = str(req.body?.email, 200, 'Die E-Mail-Adresse').toLowerCase();
+    const username = str(req.body?.username, 24, 'Der Nutzername');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail(400, 'Bitte gib eine gültige E-Mail-Adresse ein.');
+    if (!/^[\p{L}\p{N}_-]{3,24}$/u.test(username)) fail(400, 'Der Nutzername braucht 3 bis 24 Zeichen: Buchstaben, Zahlen, - oder _.');
+    const hash = await hashPassword(newPassword(req.body?.password));
+    if (await db.get('SELECT 1 FROM app.users WHERE lower(email) = ?', email)) fail(409, 'Zu dieser E-Mail-Adresse gibt es schon ein Konto.');
+    if (await db.get('SELECT 1 FROM app.users WHERE lower(username) = lower(?)', username)) fail(409, 'Dieser Nutzername ist schon vergeben.');
+    await signupLimit.fail(clientIp(req));
+    const user = await db.get('INSERT INTO app.users (email, username, pw_hash, created_at) VALUES (?,?,?,?) ON CONFLICT DO NOTHING RETURNING id', email, username, hash, Date.now())
+      ?? fail(409, 'E-Mail-Adresse oder Nutzername ist schon vergeben.');
+    res.status(201).json({ token: await sessions.start(user.id) });
+  });
+
+  const dummyHash = hashPassword(crypto.randomUUID());
+  api.post('/login', async (req, res) => {
+    const email = str(req.body?.email, 200, 'Die E-Mail-Adresse').toLowerCase();
+    const password = typeof req.body?.password === 'string' ? req.body.password.slice(0, 200) : '';
+    const key = `${clientIp(req)}|${email}`;
+    if (await loginLimit.blocked(key) || await accountLimit.blocked(email)) fail(429, 'Zu viele Versuche. Warte 15 Minuten und probiere es dann noch einmal.');
+    const user = await db.get('SELECT * FROM app.users WHERE lower(email) = ?', email);
+    const ok = await checkPassword(password, user?.pw_hash ?? await dummyHash);
+    if (!user || !ok) { await loginLimit.fail(key); await accountLimit.fail(email); fail(401, 'E-Mail-Adresse oder Passwort stimmt nicht.'); }
+    await loginLimit.clear(key);
+    res.json({ token: await sessions.start(user.id) });
+  });
+
+  api.post('/logout', async (req, res) => { await sessions.end(req); res.json({ ok: true }); });
+
+  api.use(async (req, res, next) => { req.user = await sessions.user(req); if (!req.user) fail(401, 'Bitte melde dich an.'); next(); });
+
+  const badges = async (id) => ({
+    recommendations: (await db.get("SELECT COUNT(*)::int n FROM app.recommendations WHERE to_id = ? AND state = 'new'", id)).n,
+    requests: (await db.get('SELECT COUNT(*)::int n FROM app.friendships WHERE to_id = ? AND NOT accepted', id)).n,
+    deals: (await db.get("SELECT COUNT(*)::int n FROM app.entries e JOIN app.games g ON g.id = e.game_id WHERE e.user_id = ? AND e.status = 'wishlist' AND (g.price::jsonb->>'discount')::int > 0", id)).n,
+  });
+  api.get('/me', async (req, res) => {
+    // Angebote sollen auch ohne Besuch der Wishlist auffallen. Steam darf den Start der App aber nicht aufhalten.
+    await Promise.race([refreshPrices(await wishlistGames(req.user.id)), new Promise((r) => { setTimeout(r, 2500); })]);
+    res.json({ ...publicUser(req.user), inviteCode: inviteCode || null, badges: await badges(req.user.id) });
+  });
+
+  api.patch('/me', async (req, res) => {
+    const u = req.user; const b = req.body ?? {};
+    const set = {};
+    if (b.share) for (const k of ['backlog', 'done', 'wishlist']) if (typeof b.share[k] === 'boolean') set[`share_${k}`] = b.share[k];
+    for (const [field, col] of [['steamKey', 'steam_key'], ['raKey', 'ra_key']]) {
+      if (b[field] === null) set[col] = null;
+      else if (b[field]) set[col] = vault.seal(str(b[field], 200, 'Der API-Schlüssel'));
+    }
+    if ('raUser' in b) set.ra_user = str(b.raUser, 60, 'Der RetroAchievements-Name') || null;
+    if ('steamId' in b) {
+      const raw = str(b.steamId, 200, 'Die Steam-ID').replace(/\/+$/, '');
+      const id = raw.match(/(?:^|\/profiles\/)(7656\d{13})$/)?.[1];
+      if (!raw) set.steam_id = null;
+      else if (id) set.steam_id = id;
+      else {
+        const key = vault.open(set.steam_key ?? u.steam_key);
+        if (!key) fail(400, 'Bitte gib die 17-stellige Steam-ID ein. Profilnamen lassen sich nur mit Steam-API-Schlüssel auflösen.');
+        set.steam_id = await sources.steamResolve(raw.split('/').pop(), key) ?? fail(400, 'Zu diesem Steam-Profil wurde keine ID gefunden.');
+      }
+    }
+    for (const [col, v] of Object.entries(set)) await db.run(`UPDATE app.users SET ${col} = ? WHERE id = ?`, v, u.id);
+    res.json(publicUser(await db.get('SELECT * FROM app.users WHERE id = ?', u.id)));
+  });
+
+  const confirmPassword = async (req) => {
+    const key = `pw|${req.user.id}`;
+    if (await loginLimit.blocked(key)) fail(429, 'Zu viele Versuche. Warte 15 Minuten.');
+    if (!await checkPassword(String(req.body?.password ?? '').slice(0, 200), req.user.pw_hash)) { await loginLimit.fail(key); fail(403, 'Das aktuelle Passwort stimmt nicht.'); }
+  };
+  api.post('/me/password', async (req, res) => {
+    const hash = await hashPassword(newPassword(req.body?.newPassword));
+    await confirmPassword(req);
+    await db.run('UPDATE app.users SET pw_hash = ? WHERE id = ?', hash, req.user.id);
+    await db.run('DELETE FROM app.sessions WHERE user_id = ?', req.user.id);
+    res.json({ token: await sessions.start(req.user.id) });
+  });
+  api.post('/me/delete', async (req, res) => {
+    await confirmPassword(req);
+    await db.run('DELETE FROM app.users WHERE id = ?', req.user.id);
+    res.json({ ok: true });
+  });
+
+  // ---------- Spiele ----------
+  const gameJson = (g) => ({
+    id: g.id, source: g.source, extId: g.ext_id, title: g.title, cover: g.cover, header: g.header,
+    description: g.description, descriptionSource: g.description_source, genres: JSON.parse(g.genres),
+    trailer: g.trailer ? JSON.parse(g.trailer) : null, platform: g.platform, developer: g.developer, released: g.released,
+    price: g.price ? JSON.parse(g.price) : null,
+    storeUrl: g.source === 'steam' ? `https://store.steampowered.com/app/${g.ext_id}/` : null,
+  });
+  const entryJson = (e, own = true) => e && ({
+    id: e.id, status: e.status, rating: e.rating, tags: JSON.parse(e.tags), finishedAt: e.finished_at, createdAt: e.created_at,
+    ...(own && { notes: e.notes, guides: JSON.parse(e.guides), trailerUrl: e.trailer_url, trailerId: youtubeId(e.trailer_url), description: e.description }),
+  });
+  const friendsOf = (id) => db.all(
+    `SELECT u.* FROM app.friendships f JOIN app.users u ON u.id = CASE WHEN f.from_id = ? THEN f.to_id ELSE f.from_id END
+     WHERE f.accepted AND (f.from_id = ? OR f.to_id = ?) ORDER BY lower(u.username)`, id, id, id);
+  const shares = (owner, status) => !!owner[SHARE_FLAG[status]];
+
+  /** Steam- und RA-Spiele sieht jeder, selbst angelegte nur, wer sie besitzt, geteilt oder empfohlen bekommt. */
+  const gameFor = async (user, id) => {
+    const g = await db.get('SELECT * FROM app.games WHERE id = ?', intId(id)) ?? fail(404, 'Dieses Spiel gibt es nicht.');
+    if (g.source !== 'manual' || g.owner_id === user.id) return g;
+    if (await db.get(`SELECT 1 FROM app.entries WHERE user_id = ? AND game_id = ?
+        UNION ALL SELECT 1 FROM app.recommendations WHERE to_id = ? AND game_id = ? LIMIT 1`, user.id, g.id, user.id, g.id)) return g;
+    return (await friendsWith(user.id, g.id)).length ? g : fail(404, 'Dieses Spiel gibt es nicht.');
+  };
+  /** Freunde, die dieses Spiel in einer Liste führen, die sie teilen. */
+  const friendsWith = async (userId, gameId) => {
+    const friends = await friendsOf(userId);
+    if (!friends.length) return [];
+    const rows = await db.all(`SELECT user_id, status, rating FROM app.entries WHERE game_id = ? AND user_id IN (${friends.map(() => '?').join(',')})`, gameId, ...friends.map((f) => f.id));
+    return friends.flatMap((f) => {
+      const e = rows.find((x) => x.user_id === f.id);
+      return e && shares(f, e.status) ? [{ id: f.id, username: f.username, status: e.status, rating: e.rating }] : [];
+    });
+  };
+
+  const META = ['title', 'cover', 'header', 'description', 'description_source', 'genres', 'trailer', 'platform', 'developer', 'released', 'guide_url', 'price'];
+  const metaValues = (m) => META.map((k) => (k === 'genres' ? JSON.stringify(m.genres ?? []) : ['trailer', 'price'].includes(k) ? (m[k] ? JSON.stringify(m[k]) : null) : m[k] ?? null));
+  const insertGame = async (source, extId, m, ownerId = null) => {
+    await db.run(`INSERT INTO app.games (source, ext_id, owner_id, meta_at, price_at, ${META.join(',')}) VALUES (?,?,?,?,?,${META.map(() => '?').join(',')})
+            ON CONFLICT (source, ext_id) DO NOTHING`, source, extId, ownerId, Date.now(), Date.now(), ...metaValues(m));
+    return await db.get('SELECT * FROM app.games WHERE source = ? AND ext_id = ?', source, extId);
+  };
+  const storeAchievements = (gameId, items) => db.run(
+    'INSERT INTO app.achievement_cache VALUES (?,?,?) ON CONFLICT (game_id) DO UPDATE SET items = excluded.items, fetched_at = excluded.fetched_at',
+    gameId, JSON.stringify(items), Date.now());
+  const raKey = (u) => vault.open(u.ra_key);
+
+  const ensureGame = async (user, body) => {
+    const extId = String(body.extId ?? '');
+    if (!['steam', 'ra'].includes(body.source) || !/^\d{1,10}$/.test(extId)) fail(400, 'Dieses Spiel ist ungültig.');
+    const known = await db.get('SELECT * FROM app.games WHERE source = ? AND ext_id = ?', body.source, extId);
+    if (known) return known;
+    if (body.source === 'steam') return insertGame('steam', extId, await sources.steamGame(extId));
+    const key = raKey(user) ?? fail(400, 'Hinterlege zuerst deinen RetroAchievements-Schlüssel in den Einstellungen.');
+    const { game, achievements } = await sources.raGame(extId, key);
+    try { game.description = await sources.wikipedia(game.title); if (game.description) game.description_source = 'Wikipedia'; }
+    catch { /* Beschreibung kann von Hand ergänzt werden */ }
+    const g = await insertGame('ra', extId, game);
+    await storeAchievements(g.id, achievements);
+    return g;
+  };
+
+  async function refreshPrices(games, maxAge = 6 * HOUR) {
+    const stale = games.filter((g) => g.source === 'steam' && g.price_at < Date.now() - maxAge);
+    if (!stale.length) return true;
+    try {
+      const prices = await sources.steamPrices(stale.map((g) => g.ext_id));
+      for (const g of stale) {
+        if (!prices.has(g.ext_id)) continue;
+        const wasFree = g.price && JSON.parse(g.price).free;
+        const p = prices.get(g.ext_id) ?? (wasFree ? { free: true } : null);
+        await db.run('UPDATE app.games SET price = ?, price_at = ? WHERE id = ?', p && JSON.stringify(p), Date.now(), g.id);
+      }
+      return true;
+    } catch { return false; }
+  }
+
+  api.get('/search/steam', async (req, res) => {
+    const term = str(req.query.q, 100, 'Der Suchbegriff');
+    res.json(term.length < 2 ? [] : await cached(`s:${term.toLowerCase()}`, HOUR, () => sources.steamSearch(term)));
+  });
+  const needRaKey = (u) => raKey(u) ?? fail(400, 'Hinterlege zuerst deinen RetroAchievements-Schlüssel in den Einstellungen.');
+  api.get('/search/ra/consoles', async (req, res) => {
+    const key = needRaKey(req.user);
+    res.json(await cached('ra:consoles', 24 * HOUR, () => sources.raConsoles(key)));
+  });
+  api.get('/search/ra', async (req, res) => {
+    const key = needRaKey(req.user);
+    const consoleId = String(req.query.console ?? '');
+    if (!/^\d{1,4}$/.test(consoleId)) fail(400, 'Bitte wähle eine Konsole.');
+    const q = str(req.query.q, 100, 'Der Suchbegriff').toLowerCase();
+    const all = await cached(`ra:${consoleId}`, 24 * HOUR, () => sources.raGames(consoleId, key));
+    res.json(all.filter((g) => g.title.toLowerCase().includes(q)).slice(0, 40));
+  });
+
+  const entryOf = (userId, gameId) => db.get('SELECT * FROM app.entries WHERE user_id = ? AND game_id = ?', userId, gameId);
+  const addEntry = async (user, game, status) => {
+    if (!STATUSES.includes(status)) fail(400, 'Bitte wähle eine Liste.');
+    if (await entryOf(user.id, game.id)) fail(409, 'Dieses Spiel steht schon in deiner Sammlung.');
+    await db.run('INSERT INTO app.entries (user_id, game_id, status, tags, created_at, finished_at) VALUES (?,?,?,?,?,?)',
+      user.id, game.id, status, game.genres, Date.now(), status === 'done' ? Date.now() : null);
+  };
+
+  const manualMeta = (b) => ({
+    title: str(b.title, 200, 'Der Titel') || fail(400, 'Bitte gib einen Titel ein.'),
+    cover: webUrl(b.cover, 'Die Cover-Adresse'), description: str(b.description, 3000, 'Die Beschreibung') || null,
+    platform: str(b.platform, 60, 'Die Plattform') || null, genres: tagList(b.tags ?? []),
+  });
+  api.post('/entries', async (req, res) => {
+    const b = req.body ?? {};
+    let game;
+    if (!STATUSES.includes(b.status)) fail(400, 'Bitte wähle eine Liste.');
+    if (b.gameId) game = await gameFor(req.user, b.gameId);
+    else if (b.source === 'manual') {
+      const trailer = webUrl(b.trailerUrl, 'Der Trailer-Link');
+      if (trailer && !youtubeId(trailer)) fail(400, 'Der Trailer-Link muss zu einem YouTube-Video führen.');
+      game = await insertGame('manual', crypto.randomUUID(), manualMeta(b), req.user.id);
+      await addEntry(req.user, game, b.status);
+      if (trailer) await db.run('UPDATE app.entries SET trailer_url = ? WHERE user_id = ? AND game_id = ?', trailer, req.user.id, game.id);
+      return res.status(201).json({ gameId: game.id });
+    } else game = await ensureGame(req.user, b);
+    await addEntry(req.user, game, b.status);
+    res.status(201).json({ gameId: game.id });
+  });
+
+  const listEntries = async (userId, own) => {
+    const entries = await db.all('SELECT * FROM app.entries WHERE user_id = ? ORDER BY created_at DESC, id DESC', userId);
+    const games = new Map((await db.all('SELECT g.* FROM app.games g JOIN app.entries e ON e.game_id = g.id WHERE e.user_id = ?', userId)).map((g) => [g.id, g]));
+    return entries.filter((e) => games.has(e.game_id)).map((e) => ({ game: gameJson(games.get(e.game_id)), entry: entryJson(e, own) }));
+  };
+  const wishlistGames = (userId) => db.all("SELECT g.* FROM app.entries e JOIN app.games g ON g.id = e.game_id WHERE e.user_id = ? AND e.status = 'wishlist'", userId);
+
+  api.get('/entries', async (req, res) => res.json(await listEntries(req.user.id, true)));
+  api.get('/wishlist', async (req, res) => {
+    const fresh = await refreshPrices(await wishlistGames(req.user.id), req.query.neu ? 5 * 60e3 : undefined);
+    const times = (await wishlistGames(req.user.id)).filter((g) => g.source === 'steam').map((g) => g.price_at);
+    res.json({ fresh, checkedAt: times.length ? Math.min(...times) : null, items: (await listEntries(req.user.id, true)).filter((x) => x.entry.status === 'wishlist') });
+  });
+
+  api.get('/games/:id', async (req, res) => {
+    let g = await gameFor(req.user, req.params.id);
+    if (g.source === 'steam' && g.meta_at < Date.now() - 7 * 24 * HOUR) {
+      try {
+        const m = await sources.steamGame(g.ext_id);
+        await db.run(`UPDATE app.games SET meta_at = ?, price_at = ?, ${META.map((k) => `${k} = ?`).join(',')} WHERE id = ?`, Date.now(), Date.now(), ...metaValues(m), g.id);
+      } catch { /* die gespeicherten Daten reichen */ }
+    } else await refreshPrices([g]);
+    g = await db.get('SELECT * FROM app.games WHERE id = ?', g.id);
+    const friends = await friendsWith(req.user.id, g.id);
+    res.json({ game: { ...gameJson(g), editable: g.source === 'manual' && g.owner_id === req.user.id }, entry: entryJson(await entryOf(req.user.id, g.id)) ?? null, guides: guideLinks(g), friends });
+  });
+
+  api.patch('/games/:id', async (req, res) => {
+    const g = await gameFor(req.user, req.params.id);
+    if (g.source !== 'manual' || g.owner_id !== req.user.id) fail(403, 'Nur selbst angelegte Spiele lassen sich ändern.');
+    const m = manualMeta({ ...req.body, tags: [] });
+    await db.run('UPDATE app.games SET title = ?, cover = ?, platform = ? WHERE id = ?', m.title, m.cover, m.platform, g.id);
+    res.json({ ok: true });
+  });
+
+  api.patch('/entries/:gameId', async (req, res) => {
+    const e = await entryOf(req.user.id, intId(req.params.gameId)) ?? fail(404, 'Dieses Spiel steht nicht in deiner Sammlung.');
+    const b = req.body ?? {}; const set = {};
+    if ('status' in b) {
+      if (!STATUSES.includes(b.status)) fail(400, 'Diese Liste gibt es nicht.');
+      set.status = b.status;
+      if (b.status === 'done' && e.status !== 'done') set.finished_at = Date.now();
+      if (b.status !== 'done') set.finished_at = null;
+    }
+    if ('rating' in b) {
+      const r = b.rating;
+      if (r !== null && !(typeof r === 'number' && r >= 0.5 && r <= 5 && Number.isInteger(r * 2))) fail(400, 'Bewertungen gehen von einem halben bis fünf Sterne.');
+      set.rating = r;
+    }
+    if ('notes' in b) set.notes = str(b.notes, 5000, 'Die Notiz');
+    if ('tags' in b) set.tags = JSON.stringify(tagList(b.tags));
+    if ('description' in b) set.description = str(b.description, 3000, 'Die Beschreibung') || null;
+    if ('trailerUrl' in b) {
+      set.trailer_url = webUrl(b.trailerUrl, 'Der Trailer-Link');
+      if (set.trailer_url && !youtubeId(set.trailer_url)) fail(400, 'Der Trailer-Link muss zu einem YouTube-Video führen.');
+    }
+    if ('guides' in b) {
+      if (!Array.isArray(b.guides) || b.guides.length > 20) fail(400, 'Höchstens 20 eigene Guides pro Spiel.');
+      set.guides = JSON.stringify(b.guides.map((x) => {
+        const url = webUrl(x?.url, 'Der Guide-Link') ?? fail(400, 'Bitte gib einen Link zum Guide ein.');
+        return { url, title: str(x.title, 120, 'Der Guide-Titel') || new URL(url).hostname };
+      }));
+    }
+    for (const [col, v] of Object.entries(set)) await db.run(`UPDATE app.entries SET ${col} = ? WHERE id = ?`, v, e.id);
+    res.json(entryJson(await entryOf(req.user.id, e.game_id)));
+  });
+  api.delete('/entries/:gameId', async (req, res) => {
+    const id = intId(req.params.gameId);
+    await db.run('DELETE FROM app.entries WHERE user_id = ? AND game_id = ?', req.user.id, id);
+    // Selbst angelegte Spiele verschwinden, sobald sie niemand mehr führt oder empfohlen bekommen hat.
+    await db.run(`DELETE FROM app.games WHERE id = ? AND source = 'manual' AND NOT EXISTS (SELECT 1 FROM app.entries WHERE game_id = app.games.id)
+            AND NOT EXISTS (SELECT 1 FROM app.recommendations WHERE game_id = app.games.id AND state = 'new')`, id);
+    res.json({ ok: true });
+  });
+
+  // ---------- Achievements ----------
+  api.get('/games/:id/achievements', async (req, res) => {
+    const g = await gameFor(req.user, req.params.id); const u = req.user;
+    if (g.source === 'manual') return res.json({ state: 'none', items: [] });
+    const row = await db.get('SELECT * FROM app.achievement_cache WHERE game_id = ?', g.id);
+    let items = row && JSON.parse(row.items);
+    const stale = !row || row.fetched_at < Date.now() - 24 * HOUR;
+    let unlocked = null; let progress = 'not_connected'; let problem = null;
+
+    if (g.source === 'ra') {
+      const key = raKey(u);
+      if (!key && !items) return res.json({ state: 'needs_ra_key', items: [] });
+      if (key && (stale || u.ra_user)) {
+        try {
+          const d = await cached(`ra:${u.id}:${g.id}:${u.ra_user}`, 5 * 60e3, () => sources.raGame(g.ext_id, key, u.ra_user));
+          items = d.achievements; await storeAchievements(g.id, items);
+          if (u.ra_user) { unlocked = d.unlocked; progress = 'ok'; }
+        } catch (e) { problem = e.message; if (u.ra_user) progress = 'failed'; }
+      }
+    } else {
+      const key = vault.open(u.steam_key);
+      if (stale) {
+        try { items = await sources.steamAchievements(g.ext_id, key); await storeAchievements(g.id, items); }
+        catch (e) { problem = e.message; }
+      }
+      if (key && u.steam_id && items?.length) {
+        try { unlocked = await cached(`st:${u.id}:${g.id}:${u.steam_id}`, 5 * 60e3, () => sources.steamUnlocked(g.ext_id, key, u.steam_id)); progress = 'ok'; }
+        catch { progress = 'failed'; }
+      }
+    }
+    if (!items) return res.json({ state: 'unavailable', message: problem, items: [] });
+
+    const marks = await db.all('SELECT user_id, ach_id FROM app.missable WHERE game_id = ?', g.id);
+    const mine = new Set(marks.filter((m) => m.user_id === u.id).map((m) => m.ach_id));
+    const names = new Map(marks.length ? (await friendsOf(u.id)).map((f) => [f.id, f.username]) : []);
+    const byFriend = new Map();
+    for (const m of marks) if (names.has(m.user_id)) byFriend.set(m.ach_id, [...(byFriend.get(m.ach_id) ?? []), names.get(m.user_id)]);
+    res.json({
+      state: items.length ? 'ok' : 'none', progress,
+      items: items.map(({ missable, ...a }) => ({
+        ...a, unlocked: unlocked ? unlocked.has(a.id) : null, unlockedAt: unlocked?.get(a.id) ?? null,
+        missable: { official: !!missable, mine: mine.has(a.id), friends: byFriend.get(a.id) ?? [] },
+      })),
+    });
+  });
+  api.put('/games/:id/missable', async (req, res) => {
+    const g = await gameFor(req.user, req.params.id);
+    const ach = str(req.body?.achievementId, 200, 'Das Achievement');
+    const items = JSON.parse((await db.get('SELECT items FROM app.achievement_cache WHERE game_id = ?', g.id))?.items ?? '[]');
+    if (!items.some((a) => a.id === ach)) fail(404, 'Dieses Achievement gibt es nicht.');
+    if (req.body.on) await db.run('INSERT INTO app.missable VALUES (?,?,?) ON CONFLICT DO NOTHING', req.user.id, g.id, ach);
+    else await db.run('DELETE FROM app.missable WHERE user_id = ? AND game_id = ? AND ach_id = ?', req.user.id, g.id, ach);
+    res.json({ ok: true });
+  });
+
+  // ---------- Freunde ----------
+  const areFriends = async (a, b) => !!await db.get('SELECT 1 FROM app.friendships WHERE accepted AND ((from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?))', a, b, b, a);
+  const friendOr404 = async (me, id) => {
+    const f = await db.get('SELECT * FROM app.users WHERE id = ?', intId(id));
+    return f && await areFriends(me.id, f.id) ? f : fail(404, 'Ihr seid nicht befreundet.');
+  };
+  api.get('/friends', async (req, res) => {
+    const id = req.user.id;
+    const friends = await friendsOf(id);
+    const counts = friends.length ? await db.all(`SELECT user_id, COUNT(*) FILTER (WHERE status = 'done')::int done, COUNT(*) FILTER (WHERE status IN ('backlog','playing'))::int backlog
+      FROM app.entries WHERE user_id IN (${friends.map(() => '?').join(',')}) GROUP BY user_id`, ...friends.map((f) => f.id)) : [];
+    const count = (f, k) => counts.find((c) => c.user_id === f.id)?.[k] ?? 0;
+    res.json({
+      friends: friends.map((f) => ({ id: f.id, username: f.username, done: f.share_done ? count(f, 'done') : null, backlog: f.share_backlog ? count(f, 'backlog') : null })),
+      incoming: await db.all('SELECT u.id, u.username FROM app.friendships f JOIN app.users u ON u.id = f.from_id WHERE f.to_id = ? AND NOT f.accepted', id),
+      outgoing: await db.all('SELECT u.id, u.username FROM app.friendships f JOIN app.users u ON u.id = f.to_id WHERE f.from_id = ? AND NOT f.accepted', id),
+    });
+  });
+  api.post('/friends', async (req, res) => {
+    const name = str(req.body?.username, 24, 'Der Nutzername').replace(/^@/, '');
+    const other = await db.get('SELECT * FROM app.users WHERE lower(username) = lower(?)', name) ?? fail(404, 'Diesen Nutzernamen gibt es nicht.');
+    if (other.id === req.user.id) fail(400, 'Das bist du selbst.');
+    if (await areFriends(req.user.id, other.id)) fail(409, 'Ihr seid schon befreundet.');
+    if (await db.get('SELECT 1 FROM app.friendships WHERE from_id = ? AND to_id = ?', other.id, req.user.id)) {
+      await db.run('UPDATE app.friendships SET accepted = true WHERE from_id = ? AND to_id = ?', other.id, req.user.id);
+      return res.json({ accepted: true });
+    }
+    await db.run('INSERT INTO app.friendships (from_id, to_id, created_at) VALUES (?,?,?) ON CONFLICT DO NOTHING', req.user.id, other.id, Date.now());
+    res.status(201).json({ accepted: false });
+  });
+  api.post('/friends/:id/accept', async (req, res) => {
+    const r = await db.run('UPDATE app.friendships SET accepted = true WHERE from_id = ? AND to_id = ?', intId(req.params.id), req.user.id);
+    if (!r) fail(404, 'Diese Anfrage gibt es nicht mehr.');
+    res.json({ ok: true });
+  });
+  api.delete('/friends/:id', async (req, res) => {
+    const o = intId(req.params.id); const me = req.user.id;
+    await db.run('DELETE FROM app.friendships WHERE (from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?)', me, o, o, me);
+    res.json({ ok: true });
+  });
+  api.get('/friends/:id/entries', async (req, res) => {
+    const f = await friendOr404(req.user, req.params.id);
+    res.json({
+      username: f.username, share: publicUser(f).share,
+      items: (await listEntries(f.id, false)).filter((x) => shares(f, x.entry.status)),
+    });
+  });
+
+  // ---------- Empfehlungen ----------
+  api.get('/recommendations', async (req, res) => {
+    const recs = await db.all(`SELECT r.*, u.username FROM app.recommendations r JOIN app.users u ON u.id = r.from_id WHERE r.to_id = ? AND r.state = 'new' ORDER BY r.created_at DESC`, req.user.id);
+    const games = new Map((await db.all("SELECT g.* FROM app.games g JOIN app.recommendations r ON r.game_id = g.id WHERE r.to_id = ? AND r.state = 'new'", req.user.id)).map((g) => [g.id, g]));
+    const owned = new Set((await db.all('SELECT game_id FROM app.entries WHERE user_id = ?', req.user.id)).map((e) => e.game_id));
+    res.json(recs.filter((r) => games.has(r.game_id)).map((r) => ({
+      id: r.id, from: r.username, message: r.message, createdAt: r.created_at, game: gameJson(games.get(r.game_id)), owned: owned.has(r.game_id),
+    })));
+  });
+  api.post('/recommendations', async (req, res) => {
+    const f = await friendOr404(req.user, req.body?.friendId);
+    const g = await gameFor(req.user, req.body?.gameId);
+    const message = str(req.body?.message, 500, 'Die Nachricht');
+    await db.run(`INSERT INTO app.recommendations (from_id, to_id, game_id, message, created_at) VALUES (?,?,?,?,?)
+            ON CONFLICT (from_id, to_id, game_id) DO UPDATE SET message = excluded.message, created_at = excluded.created_at, state = 'new'`,
+    req.user.id, f.id, g.id, message, Date.now());
+    res.status(201).json({ ok: true });
+  });
+  api.post('/recommendations/:id', async (req, res) => {
+    const r = await db.get("SELECT * FROM app.recommendations WHERE id = ? AND to_id = ? AND state = 'new'", intId(req.params.id), req.user.id)
+      ?? fail(404, 'Diese Empfehlung gibt es nicht mehr.');
+    const to = req.body?.addTo;
+    if (to && !await entryOf(req.user.id, r.game_id)) await addEntry(req.user, await db.get('SELECT * FROM app.games WHERE id = ?', r.game_id), to);
+    await db.run('UPDATE app.recommendations SET state = ? WHERE id = ?', to ? 'accepted' : 'dismissed', r.id);
+    res.json({ ok: true });
+  });
+
+  api.use((req, res) => res.status(404).json({ error: 'Nicht gefunden.' }));
+  api.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
+    if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
+    if (err instanceof SourceError) return res.status(502).json({ error: err.message });
+    if (err.status >= 400 && err.status < 500) return res.status(err.status).json({ error: 'Ungültige Anfrage.' });
+    console.error(err);
+    res.status(500).json({ error: 'Da ist etwas schiefgelaufen. Versuche es noch einmal.' });
+  });
+
+  return app;
+}

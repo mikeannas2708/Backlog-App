@@ -1,0 +1,12 @@
+# Hält Wishlist-Preise aktuell. Kostenlose Supabase-Projekte pausieren nach einer Woche ohne Nutzung, das verhindert der Aufruf ebenfalls.
+name: Preise prüfen
+on:
+  schedule: [{ cron: '17 17 * * *' }]
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  wecken:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: . ./.env.production && curl --fail --retry 3 --max-time 60 "$VITE_API_URL/wecken"

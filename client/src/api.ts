@@ -29,16 +29,26 @@ export const STATUS: Record<Status, string> = { backlog: 'Backlog', playing: 'Sp
 
 export class ApiError extends Error { constructor(public status: number, message: string) { super(message); } }
 
+const BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:3000/api';
+const KEY = 'sitzung';
+export const session = {
+  get: () => localStorage.getItem(KEY) ?? '',
+  set: (token: string) => localStorage.setItem(KEY, token),
+  clear: () => localStorage.removeItem(KEY),
+};
+
 export async function api<T = { ok: true }>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`/api${path}`, { method, headers: { 'X-Speicherstand': '1', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
-  } catch { throw new ApiError(0, 'Keine Verbindung zum Server. Läuft die App noch?'); }
+    res = await fetch(BASE + path, { method, headers: { ...(session.get() ? { 'X-Sitzung': session.get() } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  } catch { throw new ApiError(0, 'Keine Verbindung zum Server. Prüfe dein Internet und versuche es noch einmal.'); }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (res.status === 401 && path !== '/login') session.clear();
     if (res.status === 401 && path !== '/login' && path !== '/me') window.dispatchEvent(new Event('abgemeldet'));
     throw new ApiError(res.status, data.error ?? 'Da ist etwas schiefgelaufen.');
   }
+  if (data.token) session.set(data.token);
   return data;
 }
 

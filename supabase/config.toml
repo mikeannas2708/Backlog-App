@@ -1,0 +1,5 @@
+project_id = "speicherstand"
+
+[functions.api]
+# Die Funktion prüft Anmeldungen selbst, siehe app.js.
+verify_jwt = false

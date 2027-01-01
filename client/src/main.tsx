@@ -2,9 +2,9 @@ import '@fontsource-variable/archivo/wdth.css';
 import './style.css';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Link, Navigate, NavLink, Outlet, Route, Routes, useLocation } from 'react-router-dom';
+import { HashRouter, Link, Navigate, NavLink, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { Library, Plus, Settings, Tag, Users } from 'lucide-react';
-import { api, ApiError, type Me } from './api';
+import { api, ApiError, session, type Me } from './api';
 import { Auth } from './pages/Auth';
 import { LibraryPage } from './pages/Library';
 import { AddPage } from './pages/Add';
@@ -20,7 +20,8 @@ type Ctx = { me: Me; refresh: () => Promise<void>; signOut: () => void; say: (te
 const AppCtx = createContext<Ctx>(null!);
 export const useApp = () => useContext(AppCtx);
 
-const Mark = () => <img src="/icon.svg" alt="" width="26" height="26" />;
+const ICON = `${import.meta.env.BASE_URL}icon.svg`;
+const Mark = () => <img src={ICON} alt="" width="26" height="26" />;
 
 function Shell({ news }: { news: boolean }) {
   const { me } = useApp();
@@ -51,13 +52,14 @@ function App() {
   const timer = useRef(0);
   const say = useCallback((t: string) => { setToast(t); clearTimeout(timer.current); timer.current = window.setTimeout(() => setToast(''), 4000); }, []);
   const refresh = useCallback(async () => {
+    if (!session.get()) { setMe(null); return; }
     try { setMe(await api<Me>('GET', '/me')); setError(null); }
     catch (e) { if ((e as ApiError).status === 401) setMe(null); else setError((e as Error).message); }
   }, []);
   useEffect(() => { refresh(); const out = () => setMe(null); window.addEventListener('abgemeldet', out); return () => window.removeEventListener('abgemeldet', out); }, [refresh]);
   const [news, setNews] = useState(hasNews);
   const seen = useCallback(() => setNews(false), []);
-  const signOut = () => setMe(null);
+  const signOut = () => { session.clear(); setMe(null); };
 
   let view;
   if (me === undefined) view = <main>{error ? <ErrorNote text={error} retry={refresh} /> : <Loading />}</main>;
@@ -75,4 +77,4 @@ function App() {
   </Route></Routes></AppCtx.Provider>;
   return <>{view}<div className="toast" role="status" data-on={!!toast}>{toast}</div></>;
 }
-createRoot(document.getElementById('root')!).render(<BrowserRouter><App /></BrowserRouter>);
+createRoot(document.getElementById('root')!).render(<HashRouter><App /></HashRouter>);

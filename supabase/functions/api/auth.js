@@ -3,7 +3,6 @@ import { promisify } from 'node:util';
 
 const scrypt = promisify(crypto.scrypt);
 const SESSION_MS = 30 * 24 * 3600e3;
-const COOKIE = 'speicherstand';
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
 export async function hashPassword(pw) {
@@ -37,49 +36,38 @@ export function makeVault(secret) {
   };
 }
 
-export function makeSessions(db, { secure }) {
-  const cookieOpts = { httpOnly: true, sameSite: 'lax', secure, path: '/' };
-  const readToken = (req) => {
-    for (const part of (req.headers.cookie || '').split(';')) {
-      const [k, v] = part.trim().split('=');
-      if (k === COOKIE) return v;
-    }
-  };
+/** Die Seite und die Daten liegen auf verschiedenen Adressen, deshalb Sitzungstoken im Header statt Cookies. */
+export function makeSessions(db) {
+  const readToken = (req) => req.get('X-Sitzung') || null;
   return {
-    start(res, userId) {
+    async start(userId) {
       const token = crypto.randomBytes(32).toString('base64url');
-      db.run('DELETE FROM sessions WHERE expires_at < ?', Date.now());
-      db.run('INSERT INTO sessions VALUES (?,?,?)', sha(token), userId, Date.now() + SESSION_MS);
-      res.cookie(COOKIE, token, { ...cookieOpts, maxAge: SESSION_MS });
+      await db.run('DELETE FROM app.sessions WHERE expires_at < ?', Date.now());
+      await db.run('INSERT INTO app.sessions VALUES (?,?,?)', sha(token), userId, Date.now() + SESSION_MS);
+      return token;
     },
-    user(req) {
+    async user(req) {
       const token = readToken(req);
       return token && db.get(
-        'SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?',
+        'SELECT u.* FROM app.sessions s JOIN app.users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?',
         sha(token), Date.now());
     },
-    end(req, res) {
+    async end(req) {
       const token = readToken(req);
-      if (token) db.run('DELETE FROM sessions WHERE token_hash = ?', sha(token));
-      res.clearCookie(COOKIE, cookieOpts);
+      if (token) await db.run('DELETE FROM app.sessions WHERE token_hash = ?', sha(token));
     },
   };
 }
 
-/** Einfacher Zähler gegen das Durchprobieren von Passwörtern. */
-export function makeLimiter(max, windowMs) {
-  const hits = new Map();
+/** Zähler gegen das Durchprobieren von Passwörtern. In der Datenbank, weil die Funktion jederzeit neu starten kann. */
+export function makeLimiter(db, name, max, windowMs) {
   return {
-    blocked(key) {
-      const h = hits.get(key);
-      if (h && h.until < Date.now()) hits.delete(key);
-      return (hits.get(key)?.n ?? 0) >= max;
+    blocked: async (key) => ((await db.get('SELECT n FROM app.attempts WHERE key = ? AND until > ?', `${name}|${key}`, Date.now()))?.n ?? 0) >= max,
+    async fail(key) {
+      const now = Date.now();
+      await db.run('DELETE FROM app.attempts WHERE until < ?', now);
+      await db.run('INSERT INTO app.attempts VALUES (?,1,?) ON CONFLICT (key) DO UPDATE SET n = app.attempts.n + 1', `${name}|${key}`, now + windowMs);
     },
-    fail(key) {
-      if (hits.size > 10000) for (const [k, h] of hits) if (h.until < Date.now()) hits.delete(k);
-      const h = hits.get(key) ?? { n: 0, until: Date.now() + windowMs };
-      h.n++; hits.set(key, h);
-    },
-    clear: (key) => hits.delete(key),
+    clear: (key) => db.run('DELETE FROM app.attempts WHERE key = ?', `${name}|${key}`),
   };
 }

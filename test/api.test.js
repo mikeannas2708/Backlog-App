@@ -1,26 +1,27 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { createApp, youtubeId } from '../server/app.js';
-import { makeVault } from '../server/auth.js';
-import { openDb } from '../server/db.js';
-import { makeSources } from '../server/sources.js';
+import { createApp, youtubeId } from '../supabase/functions/api/app.js';
+import { openDb } from '../supabase/functions/api/db.js';
+import { makeSources } from '../supabase/functions/api/sources.js';
+import { startDatabase } from '../scripts/datenbank.js';
 import { calls, fakeFetch, state } from './fixtures.js';
 
-let server; let base; let db;
+let server; let base; let db; let pg;
+const listen = (config) => new Promise((r) => { const s = createApp({ db, sources: makeSources({ fetch: fakeFetch }), config: async () => config }).listen(0, '127.0.0.1', () => r(s)); });
 before(async () => {
-  db = openDb(':memory:');
-  const app = createApp({ db, sources: makeSources({ fetch: fakeFetch }), vault: makeVault('test') });
-  await new Promise((r) => { server = app.listen(0, '127.0.0.1', r); });
+  pg = await startDatabase({ port: 54330 });
+  db = openDb(pg.url);
+  server = await listen({ secret: 'test' });
   base = `http://127.0.0.1:${server.address().port}/api`;
 });
-after(() => server.close());
+after(async () => { server.close(); await db.close(); await pg.stop(); });
 
 function client() {
-  let cookie = '';
-  return async (method, path, body, headers = { 'X-Speicherstand': '1' }) => {
-    const res = await fetch(base + path, { method, headers: { ...headers, 'Content-Type': 'application/json', cookie }, body: body && JSON.stringify(body) });
-    const set = res.headers.get('set-cookie'); if (set) cookie = set.split(';')[0];
-    return { status: res.status, body: await res.json() };
+  let token = '';
+  return async (method, path, body) => {
+    const res = await fetch(base + path, { method, headers: { 'X-Sitzung': token, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+    const data = await res.json(); if (data.token) token = data.token;
+    return { status: res.status, body: data };
   };
 }
 let n = 0;
@@ -28,16 +29,16 @@ async function user() {
   const c = client(); const username = `spieler${++n}`;
   const r = await c('POST', '/register', { email: `${username}@example.com`, username, password: 'geheim123' });
   assert.equal(r.status, 201);
-  return Object.assign(c, { id: r.body.id, username });
+  return Object.assign(c, { id: (await c('GET', '/me')).body.id, username });
 }
 const befriend = async (a, b) => { await a('POST', '/friends', { username: b.username }); assert.equal((await b('POST', `/friends/${a.id}/accept`)).status, 200); };
 const add = async (c, body) => (await c('POST', '/entries', body)).body.gameId;
 
-test('Anmeldung: falsches Passwort, Abmelden, Sperre, fremde Anfragen', async () => {
+test('Anmeldung: falsches Passwort, Abmelden, Sperre', async () => {
   const c = await user(); const email = `${c.username}@example.com`;
   assert.equal((await c('GET', '/me')).status, 200);
   await c('POST', '/logout'); assert.equal((await c('GET', '/me')).status, 401);
-  assert.equal((await c('POST', '/login', { email, password: 'geheim123' }, {})).status, 403);
+  assert.equal((await fetch(`${base}/me`, { method: 'OPTIONS' })).status, 204);
   assert.equal((await c('POST', '/login', { email: email.toUpperCase(), password: 'geheim123' })).status, 200);
   for (let i = 0; i < 10; i++) assert.equal((await c('POST', '/login', { email, password: 'nein' })).status, 401);
   assert.equal((await c('POST', '/login', { email, password: 'geheim123' })).status, 429);
@@ -79,7 +80,7 @@ test('RetroAchievements: Schlüssel nötig, verpassbare offiziell markiert, Schl
   assert.match((await c('POST', '/entries', { source: 'ra', extId: '319', status: 'backlog' })).body.error, /abgelehnt/);
   await c('PATCH', '/me', { raKey: 'SUPERGEHEIM', raUser: 'mike' });
   assert.ok(!JSON.stringify((await c('GET', '/me')).body).includes('SUPERGEHEIM'));
-  assert.ok(!db.get('SELECT ra_key FROM users WHERE id = ?', c.id).ra_key.includes('SUPERGEHEIM'));
+  assert.ok(!(await db.get('SELECT ra_key FROM app.users WHERE id = ?', c.id)).ra_key.includes('SUPERGEHEIM'));
   assert.equal((await c('GET', '/search/ra?console=3&q=chrono')).body[0].extId, '319');
   const id = await add(c, { source: 'ra', extId: '319', status: 'playing' });
   const d = (await c('GET', `/games/${id}`)).body;
@@ -93,12 +94,12 @@ test('Wishlist: Angebote, gebündelte Preisabfrage, Ausfall von Steam', async ()
   const id = await add(c, { source: 'steam', extId: '1145360', status: 'wishlist' });
   await add(c, { source: 'steam', extId: '367520', status: 'wishlist' });
   assert.equal((await c('GET', '/me')).body.badges.deals, 1);
-  db.run('UPDATE games SET price = NULL, price_at = 0');
+  await db.run('UPDATE app.games SET price = NULL, price_at = 0');
   calls.length = 0;
   const w = (await c('GET', '/wishlist')).body;
   assert.equal(calls.length, 1); assert.equal(w.fresh, true);
   assert.equal(w.items.find((x) => x.game.id === id).game.price.final, 612);
-  db.run('UPDATE games SET price_at = 1'); state.down = true;
+  await db.run('UPDATE app.games SET price_at = 1'); state.down = true;
   const off = (await c('GET', '/wishlist')).body; state.down = false;
   assert.equal(off.fresh, false); assert.equal(off.items.length, 2); assert.equal(off.items.find((x) => x.game.id === id).game.price.final, 612);
 });
@@ -147,10 +148,9 @@ test('YouTube-Links erkennen', () => {
 });
 
 test('Einladungscode schützt die Registrierung', async () => {
-  const app = createApp({ db: openDb(':memory:'), sources: makeSources({ fetch: fakeFetch }), vault: makeVault('x'), inviteCode: 'pixel' });
-  const srv = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
+  const srv = await listen({ secret: 'x', invite: 'pixel' });
   const url = `http://127.0.0.1:${srv.address().port}/api`;
-  const reg = (invite) => fetch(`${url}/register`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Speicherstand': '1' }, body: JSON.stringify({ email: 'a@example.com', username: 'anna', password: 'geheim123', invite }) });
+  const reg = (invite) => fetch(`${url}/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'a@example.com', username: 'anna', password: 'geheim123', invite }) });
   assert.equal((await (await fetch(`${url}/config`)).json()).needsInvite, true);
   assert.equal((await reg()).status, 403); assert.equal((await reg('falsch')).status, 403); assert.equal((await reg('pixel')).status, 201);
   srv.close();
