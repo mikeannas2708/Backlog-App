@@ -43,8 +43,9 @@ export function StarInput({ value, onChange }: { value: number | null; onChange:
       onClick={(e) => { const v = at(e as unknown as PointerEvent<HTMLElement>); setHover(null); onChange(v); }} onKeyDown={key}>
       <StarRow value={shown} />
     </div>
-    <span className="rating-text">{shown ? `${decimal(shown)} von 5` : 'Noch nicht bewertet'}</span>
-    {value && <button className="link" onClick={() => onChange(null)}>Entfernen</button>}
+    {/* Beide Texte belegen immer denselben Platz, sonst bricht die Zeile um und die Sterne rutschen unter der Maus weg. */}
+    <span className="rating-side"><span className={shown ? '' : 'hidden'}><span className="rating-text">{decimal(shown)} von 5</span><button className={`link ${value ? '' : 'hidden'}`} onClick={() => onChange(null)}>Entfernen</button></span>
+      <span className={shown ? 'hidden' : ''}>Noch nicht bewertet</span></span>
   </div>;
 }
 
