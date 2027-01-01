@@ -2,6 +2,11 @@
 
 Die App zeigt diese Datei unter „Neuigkeiten“ an. Neue Versionen kommen nach oben, die Nummer muss zu `package.json` passen.
 
+## 1.12.0 (2027-01-01)
+
+- Neu: In der Bibliothek und bei Freunden wechselst du zwischen Kachel- und Listenansicht. Die App merkt sich deine Wahl.
+- Neu: Du änderst die Liste eines Spiels direkt in der Bibliothek, zum Beispiel von Backlog auf Durchgespielt.
+
 ## 1.11.0 (2027-01-01)
 
 - Neu: Passwort vergessen? Ist dein Konto mit Steam verbunden, kannst du es jetzt über die Steam-Anmeldung zurücksetzen, ganz ohne Notfallcode.
