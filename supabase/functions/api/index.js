@@ -7,6 +7,8 @@ import { makeSources } from './sources.js';
 const db = openDb(process.env.SUPABASE_DB_URL);
 const config = async () => Object.fromEntries((await db.all('SELECT key, value FROM app.config')).map((r) => [r.key, r.value]));
 // Der Zugang zur Spieledatenbank IGDB liegt in den Secrets der Funktion.
-const { IGDB_CLIENT_ID: id, IGDB_CLIENT_SECRET: secret } = process.env;
+// Kleine Abweichungen im Namen, etwa ein Bindestrich oder „SECRETS“, schaden nicht.
+const secretNamed = (name) => Object.entries(process.env).find(([k]) => name.test(k))?.[1];
+const id = secretNamed(/^igdb[-_]client[-_]id$/i); const secret = secretNamed(/^igdb[-_]client[-_]secrets?$/i);
 const igdb = id && secret ? { id: id.trim(), secret: secret.trim() } : undefined;
 createApp({ db, config, sources: makeSources({ igdb }) }).listen(Number(process.env.PORT ?? 3000));
